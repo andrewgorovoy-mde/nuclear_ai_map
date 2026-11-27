@@ -19,6 +19,7 @@
   };
   const phone = matchMedia("(max-width: 640px)");
   const finePointer = matchMedia("(pointer: fine)");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const UI = window.panelUI || { show() {}, setSheet() {}, openGroup() {} };
 
   // ---------- what the page is doing right now ----------
@@ -78,7 +79,8 @@
     },
     {
       target: null, dim: false,
-      before: () => { if (!placing() && !formOpen()) $("rec-add").click(); },
+      // Only start placing if no note has been saved yet in this tour (going Back after saving must not).
+      before: () => { if (!placing() && !formOpen() && !sinceMark("add")) $("rec-add").click(); },
       title: "Now tap the map where it happened",
       body: "<p>Zoom in with <b>+</b> and <b>−</b> (or two fingers), then tap the spot: a street, a school, a block. It doesn't have to be exact.</p>",
       task: { text: "Your turn: tap the map", done: () => formOpen() || sinceMark("add"), hold: placing, lost: 0, doLabel: "Use the middle of the map", doShort: "Use the middle", do: placeAtCenter }
@@ -103,10 +105,10 @@
     },
     {
       target: "#rec-list", before: () => tab("tab-notes"),
-      title: "Saved on this device only",
+      title: "Saved in this browser only",
       body: who === "leader"
-        ? "<p>Notes stay on this phone or computer. They aren't sent to us or anyone else. Collect accounts on one device, then export them all at once.</p>"
-        : "<p>Your note stays on this phone or computer. Nobody else can see it, and it isn't sent to us or anyone else. To share it, export it and send the file yourself.</p>"
+        ? "<p>Notes stay in this browser on this device. They aren't sent to us or anyone else. Clearing the browser's data, or a private window, loses them, so export often and keep the files somewhere safe.</p>"
+        : "<p>Your note stays in this browser on this device. It isn't sent to us or anyone else, but anyone using this browser can see it, and clearing the browser's data deletes it. To share it, or keep a copy, export it and send the file yourself.</p>"
     },
     {
       target: "#rec-export", skip: () => $("rec-export").hidden, before: () => tab("tab-notes"),
@@ -133,7 +135,7 @@
   const legalStep = {
     target: "#g-legal", before: () => group("g-legal"),
     title: "Permits and legal actions",
-    body: "<p>Votes, permits, filings and rulings are pinned to the site they're about: <b>P</b> a permit or vote, <b>§</b> a lawsuit or ruling, <b>!</b> an injunction. What a lawsuit claims is an allegation, not a finding.</p>"
+    body: "<p>Votes, permits, filings and rulings are pinned to the site they're about: <b>P</b> a permit or vote, <b>§</b> a lawsuit or ruling, <b>!</b> an injunction motion or ruling. What a lawsuit claims is an allegation, not a finding.</p>"
   };
 
   const TOURS = {
@@ -151,7 +153,7 @@
         {
           target: "#zip-card", skip: () => $("zip-card").hidden, before: () => sheet("half"),
           title: "What's around you",
-          body: "<p>How far you are from each xAI site, the turbines on record nearby, a score for your neighborhood, and permits and legal actions within 10 miles. Where data is missing, the card says so. Nothing is guessed.</p>"
+          body: "<p>How far the nearest part of your ZIP is from each xAI site, the turbines on record nearby, the score for the neighborhood where most residents live (or why a year has none), and permits and legal actions within 10 miles. Where data is missing, the card says so. Nothing is filled in.</p>"
         },
         mapStep("Tap anything on the map",
           "<p>Neighborhoods, power plants, turbines and legal marks each open a box that says what it is and where the information comes from.</p>",
@@ -189,7 +191,7 @@
         {
           target: "#zip-card", skip: () => $("zip-card").hidden, before: () => sheet("half"),
           title: "Neighborhood by neighborhood",
-          body: "<p>Distances to each xAI site, each neighborhood's cumulative impact score, a before-and-after table, and nearby legal actions. It lists neighborhoods separately instead of averaging them, and says where data is missing.</p>"
+          body: "<p>Distances to each xAI site, the score of the neighborhood where most residents live with the range across the ZIP's neighborhoods (not an average), a before-and-after table, and nearby legal actions. It says where data is missing.</p>"
         },
         {
           target: "#g-shade", before: () => tab("tab-layers"),
@@ -207,7 +209,7 @@
         {
           target: ".sg-dl", before: () => tab("tab-sources"),
           title: "Download the data",
-          body: "<p>Get the decisions record, the turbine counts and the research source table as JSON files. Above, each source says what kind it is: official, news, community, or estimated here.</p>"
+          body: "<p>Get the decisions record, the turbine counts and the research source table as JSON files. Above, each source says what kind it is: Official, Secondary (news or reference), Community, or Derived (estimated here).</p>"
         }
       ]
     },
@@ -253,7 +255,7 @@
         {
           target: "#xr-list-wrap", before: () => { group("g-legal"); $("xr-list-wrap").open = true; },
           title: "Every decision, in order",
-          body: "<p>Tap one to fly to it on the map and read its details and source. The checkboxes above show one level of government at a time.</p>"
+          body: "<p>Tap one to fly to it on the map and read its details and source. The checkboxes above filter by level of government; all are on to start.</p>"
         },
         timelineStep("The record follows the date",
           "<p>The map shows what was on record through the map date. Slide back to see what had been filed or decided at any point.</p>"),
@@ -338,6 +340,7 @@
     dlg.querySelector("#ts-title").focus();
   }
   function openSurvey(role) {
+    if (exporting()) return;                            // not over the PDF screen
     endTour();
     $("guide-open")?.classList.remove("is-new");
     role && ROLES[role] ? surveyGoal(role) : surveyRole();
@@ -403,7 +406,7 @@
       target: null, finish: true, center: true,
       title: "You're set",
       body: `<ul class="tour-tips">
-        <li>Hatched areas have <b>missing data</b>. Nothing is filled in or guessed.</li>
+        <li>Hatched areas have <b>missing data</b>. Missing data is never filled in.</li>
         <li>Tap anything on the map to see what it is and where it comes from.</li>
         <li>Open the tours again any time with <b>Guide</b> at the top of the page.</li></ul>`,
       nextGoal: TOURS[goal].next, nextLabel: next ? `Next: ${next.name.toLowerCase()}` : ""
@@ -430,6 +433,7 @@
   function endTour() {
     if (!tour) return;
     dropUnfinished();
+    if (placing() && !formOpen()) $("rec-add").click();   // a finished tour never leaves the map waiting for a note
     clearTimeout(tour.timer);
     tour = null;
     cancelAnimationFrame(raf); clearInterval(interval);
@@ -465,7 +469,7 @@
     // Targets in the scrolling panel: bring them into view once tabs and the sheet have moved.
     setTimeout(() => {
       const el = resolve(s);
-      if (el && el.closest("#panel-body, .panel")) el.scrollIntoView({ block: el.offsetHeight > 280 ? "start" : "center", behavior: "smooth" });
+      if (el && el.closest("#panel-body, .panel")) el.scrollIntoView({ block: el.offsetHeight > 280 ? "start" : "center", behavior: reduceMotion.matches ? "auto" : "smooth" });
     }, 260);
     // Focus: the card's heading, unless the step leaves focus on the page (a form) or names a field.
     const live = $("tour-live");
@@ -475,6 +479,8 @@
       setTimeout(() => { live.textContent = `${$("tour-count").textContent}. ${s.title}. ${$("tour-body").textContent.trim()}`; }, 120);
     } else {
       setTimeout(() => $("tour-title").focus({ preventScroll: true }), 60);
+      // The heading is read on focus; the step's text follows through the live region.
+      setTimeout(() => { live.textContent = $("tour-body").textContent.trim(); }, 400);
     }
   }
 
@@ -527,7 +533,9 @@
       tour.done = true;
       $("tour-task").classList.add("is-done");
       $("tour-task-text").textContent = "Done";
+      if (document.activeElement === $("tour-do")) $("tour-next").focus({ preventScroll: true });
       $("tour-do").hidden = true;
+      $("tour-live").textContent = "Done.";
       card.classList.remove("is-waiting");
       if (t.auto !== false) tour.timer = setTimeout(() => go(tour.i + 1, 1, true), 700);
       return;

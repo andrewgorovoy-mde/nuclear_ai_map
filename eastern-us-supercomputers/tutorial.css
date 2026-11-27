@@ -143,3 +143,6 @@ body.touring .rec-banner, body.touring #gap-notice { display: none !important; }
   .tour-card.is-compact .tour-actions { margin-top: 8px; }
   .tour-card.is-compact .tour-actions { flex-wrap: nowrap; }
 }
+
+/* The Guide button does nothing on the PDF screen, so it isn't shown there. */
+body.exporting #guide-open { visibility: hidden; }
