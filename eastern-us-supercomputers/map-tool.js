@@ -291,25 +291,6 @@
   const pageStyle = document.createElement("style");
   document.head.appendChild(pageStyle);
   const scale = L.control.scale({ position: "bottomleft", maxWidth: 110 });
-  // On paper the maps use a familiar street basemap in full colour (roads, water, parks), which residents read
-  // more easily than the grey canvas used on screen. Labels sit above the data layers, as on screen.
-  const CARTO = "https://{s}.basemaps.cartocdn.com/rastertiles";
-  const printBase = L.tileLayer(`${CARTO}/voyager_nolabels/{z}/{x}/{y}@2x.png`, { subdomains: "abcd", maxZoom: 16,
-    attribution: 'Basemap &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>' });
-  const printLabels = L.tileLayer(`${CARTO}/voyager_only_labels/{z}/{x}/{y}@2x.png`, { subdomains: "abcd", maxZoom: 16, pane: "labels" });
-  const PRINT_CITE = cite("Basemap", "CARTO Voyager, map data © OpenStreetMap contributors (ODbL)", "https://carto.com/attributions", "community");
-  function printBasemap(on) {
-    if (on) { map.removeLayer(base); map.removeLayer(labels); printBase.addTo(map).bringToBack(); printLabels.addTo(map); }
-    else { map.removeLayer(printBase); map.removeLayer(printLabels); base.addTo(map).bringToBack(); labels.addTo(map); }
-  }
-  // Small line icons for the cards (24-unit grid, drawn with the text colour).
-  const ICON = {
-    turbines: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
-    fossil: '<path d="M3 21V11l5 3v-3l5 3v-3l5 3V4h3v17z"/><path d="M2 21h20"/>',
-    schools: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>',
-    air: '<path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 16h13a3 3 0 1 1-3 3"/><path d="M3 12h17"/>',
-    legal: '<path d="M12 3v18"/><path d="M7 21h10"/><path d="M4 7h16"/><path d="M6 7l-3 7a3 3 0 0 0 6 0z"/><path d="M18 7l-3 7a3 3 0 0 0 6 0z"/>'
-  };
   const XAI_START = MARKS[0].month;                   // Colossus 1, mid-2024
   // Inputs that exist both before and after xAI arrived (zip-search.js keeps the same list).
   const BOTH_PERIODS = ["no2_satellite", "generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
@@ -334,7 +315,7 @@
   function writePageRule() {
     const title = ($("ex-title").value.trim() || "Before and after").slice(0, 90);
     const stamp = generatedAt ? fmtStamp(generatedAt) : "";
-    const box = `font: 7pt "Roboto", "Inter", system-ui, sans-serif; color: #80868b;`;
+    const box = `font: 7pt "IBM Plex Mono", ui-monospace, monospace; color: #6a6a6a;`;
     pageStyle.textContent = `@page { size: ${pageSize}; margin: 0.45in;
       @bottom-left { content: ${cssStr(`The Counter Map · ${title} · Generated ${stamp}`)}; ${box} vertical-align: middle; }
       @bottom-right { content: "Page " counter(page) " of " counter(pages); ${box} vertical-align: middle; } }`;
@@ -454,7 +435,7 @@
   }
   const stat = s => `<span><b>${esc(s.v)}</b><i>${esc(s.l)}</i></span>`;
   const cardHtml = c => `<article class="ba-card">
-      <p class="ba-topic">${ICON[c.id] ? `<span class="ba-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[c.id]}</svg></span>` : ""}${esc(c.topic)}</p>
+      <p class="ba-topic">${esc(c.topic)}</p>
       <div class="ba-nums"><div class="ba-b">${c.before.map(stat).join("")}</div><span class="ba-arrow" aria-hidden="true">→</span><div class="ba-a">${c.after.map(stat).join("")}</div></div>
       <p class="ba-text">${esc(c.text)}</p>
       <p class="ba-src">${c.status === "estimated" ? "Estimate · " : ""}${esc(c.source)}</p>
@@ -524,13 +505,12 @@
     if (window.QRCode) new QRCode(qr, { text: url, width: 84, height: 84, correctLevel: QRCode.CorrectLevel.L });
     const srcs = [...new Set(pick.map(c => c.source))];
     const extra = $("ex-sources").checked;
-    $("sh-srcline").textContent = `${srcs.length ? `Sources: ${srcs.join("; ")}. ` : ""}Every map layer's source is listed ${extra ? "on the next page and " : ""}at the link. Basemap © OpenStreetMap contributors © CARTO.`;
+    $("sh-srcline").textContent = `${srcs.length ? `Sources: ${srcs.join("; ")}. ` : ""}Every map layer's source is listed ${extra ? "on the next page and " : ""}at the link.`;
 
     // Optional pages: every source, for legal filings.
     $("frame-2").hidden = !extra;
     if (extra) {
-      const cites = [...pick.map(c => cite(`What changed: ${c.topic}`, c.source, "", "", "", c.status || "", "")), ...on.flatMap(l => l.cites()),
-        PRINT_CITE, ...BASE_CITES().filter(c => c.layer !== "Basemap")];
+      const cites = [...pick.map(c => cite(`What changed: ${c.topic}`, c.source, "", "", "", c.status || "", "")), ...on.flatMap(l => l.cites()), ...BASE_CITES()];
       $("sh-cites").innerHTML = cites.map(c => `<tr><td>${esc(c.layer)}</td><td><b>${esc(c.source)}</b>${c.note ? `<span>${esc(c.note)}</span>` : ""}${c.url ? `<a href="${esc(c.url)}">${esc(c.url)}</a>` : ""}</td>` +
         `<td>${esc(String(c.tier || "").split("+").map(t => TIER_LABEL[t] || t).join(" + "))}${c.status ? "<br>" : ""}${c.status ? `<span class="sh-st st--${c.status}">${esc(STATUS_LABEL[c.status] || c.status)}</span>` : ""}</td><td>${esc(c.as_of || "")}</td></tr>`).join("");
       $("sh-legend2").innerHTML = $("sh-legend").innerHTML;
@@ -580,7 +560,6 @@
     exportEl.hidden = false;
     slot.appendChild(mapEl);
     scale.addTo(map);
-    printBasemap(true);
     setupDates();
     setupShade();
     $("ex-sources").checked = askedQ?.get("sources") === "1";
@@ -610,7 +589,6 @@
     beforeSlot.replaceChildren();
     busyEl.hidden = true;
     scale.remove();
-    printBasemap(false);
     if (SCORE.S.ready && SCORE.S.view !== prev.view) SCORE.setView(prev.view);
     if (tMonth() !== prev.month) setMonth(prev.month);
     map.invalidateSize({ pan: false });
