@@ -78,6 +78,30 @@
     current().focus();
   });
 
+  // Buttons that jump to another tab ("Change the weighting →").
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-tab]");
+    if (!b || b.getAttribute("role") === "tab") return;
+    const tab = $(b.dataset.tab);
+    if (tab) { select(tab, { focus: true }); if (phone.matches && body.dataset.sheet === "peek") setSheet("half"); }
+  });
+  // Open one Layers group and bring it into view (used by the ZIP card's "permits and legal actions").
+  window.openLayerGroup = id => {
+    select($("tab-layers"));
+    const g = $(id);
+    if (!g) return;
+    g.open = true;
+    if (phone.matches && body.dataset.sheet === "peek") setSheet("half");
+    requestAnimationFrame(() => g.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+
+  // A ZIP search puts its card at the top of the panel; on phones, open the sheet so it can be read.
+  document.addEventListener("zip:change", e => {
+    if (!e.detail?.zip) return;
+    if (phone.matches && body.dataset.sheet === "peek") setSheet("half");
+    panelBody.scrollTop = 0;
+  });
+
   // ---------- first visit: how to use the map ----------
   const howto = $("howto");
   if (store.get("map-tool-howto") !== "done") howto.hidden = false;
@@ -92,7 +116,7 @@
     document.querySelectorAll(".panel details.more").forEach(card => {
       const n = [...card.querySelectorAll(".layer-toggle > input:checked")].length +
         [...card.querySelectorAll("select")].filter(s => s.id !== "air-var" && s.value && s.value !== "off").length +
-        [...card.querySelectorAll('.vbtn[aria-pressed="true"]')].length;
+        [...card.querySelectorAll('input[name="tract-view"]:checked')].length;
       const badge = card.querySelector(".on-count");
       if (!badge) return;
       badge.hidden = n === 0;
@@ -101,7 +125,7 @@
   }
   const panel = $("panel");
   panel.addEventListener("change", countOn);
-  panel.addEventListener("click", e => { if (e.target.closest(".vbtn")) setTimeout(countOn, 0); });
+  ["score:change", "score:ready"].forEach(ev => document.addEventListener(ev, countOn));
   countOn();
   setTimeout(countOn, 1500);                      // after the URL state and score.js have filled in
   setTimeout(countOn, 5000);

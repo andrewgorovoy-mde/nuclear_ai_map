@@ -1,6 +1,6 @@
 // =====================================================================================
 //  MAP TOOL — view state in the URL, and PDF exhibits built from the layers that are on.
-//  Loaded after the inline script in explore.html and shares its globals (map, xr, TL, …).
+//  Loaded after the inline script in explore.html and shares its globals (map, xr, T, setMonth, …).
 //  The PDF is the browser's own "Save as PDF" of a print sheet laid out at true page size,
 //  so the map on screen is exactly the map on paper.
 // =====================================================================================
@@ -8,29 +8,25 @@
   const $ = id => document.getElementById(id);
   const chk = id => $(`toggle-${id}`)?.checked;
   const TOGGLES = ["tva", "xai", "plants", "lines", "substations", "counts", "decisions", "juris", "c3", "air", "monitors", "noise", "schools", "ash", "wells", "sat"];
-  const GRID_LAYERS = ["plants", "lines", "sat"];          // drawn for the grid year (timeline)
-  const RECORD_LAYERS = ["counts", "decisions"];           // drawn for the xAI-record month
-
   // ---------- URL state ----------
-  // #v=zoom/lat/lng&on=tva,xai&y=1990&m=2026-11&county=inc&air=pm&xt=solar&xj=federal&dv=2026-11-11
+  // #v=zoom/lat/lng&on=tva,xai&t=2026-11&zip=38109&county=inc&air=pm&xt=solar&xj=federal&dv=2026-11-27
+  // Older links (printed exhibits carry them as QR codes) used y= (grid year), m= (record month) and ty= (tract year).
   const enc = v => encodeURIComponent(v).replace(/%2C/g, ",").replace(/%2F/g, "/");
   function stateParams() {
     const c = map.getCenter();
     const p = {
       v: `${+map.getZoom().toFixed(2)}/${c.lat.toFixed(4)}/${c.lng.toFixed(4)}`,
       on: TOGGLES.filter(chk).join(","),
-      y: TL.on ? TL.year : "",
-      m: XR_MONTHS[xr.i],
+      t: tMonth(),
+      zip: ZIP.current || "",
       county: $("county-var").value,
       bg: $("bg-var").value,
       air: chk("air") ? $("air-var").value : "",
       xt: [...document.querySelectorAll("#plant-types input:not(:checked)")].map(b => b.dataset.type).join(","),
       xj: [...document.querySelectorAll("#xr-juris input:not(:checked)")].map(b => b.dataset.juris).join(","),
-      // Tract layers and score: year, layer shown, category weights (score order), missing-data value.
-      ty: SCORE.S.year,
+      // Tract layer shown and category weights (in SCORE.CATS key order).
       tv: SCORE.S.view,
       w: Object.keys(SCORE.CATS).map(c => SCORE.S.weights[c]).join(","),
-      gap: SCORE.S.gap,
       dv: DATA_VERSION
     };
     return Object.entries(p).filter(([k, v]) => k === "on" || (v !== "" && v != null)).map(([k, v]) => `${k}=${enc(v)}`).join("&");
@@ -45,12 +41,7 @@
   }
   map.on("moveend", () => writeHash());
   document.querySelector(".panel").addEventListener("change", () => writeHash());
-  $("xr-range").addEventListener("input", () => writeHash());
-  document.addEventListener("score:change", () => writeHash());
-  // Grid year: wrap the inline script's setYear/setMode (global function declarations).
-  const _setYear = window.setYear, _setMode = window.setMode;
-  window.setYear = y => { _setYear(y); writeHash(); };
-  window.setMode = on => { _setMode(on); writeHash(); };
+  ["score:change", "time:change", "zip:change"].forEach(ev => document.addEventListener(ev, () => writeHash()));
 
   const until = (cond, ms = 15000) => new Promise(res => {
     const t0 = Date.now();
@@ -86,18 +77,25 @@
     }
     if (q.get("xj")) q.get("xj").split(",").forEach(k => { const b = document.querySelector(`#xr-juris input[data-juris="${k}"]`); if (b?.checked) { b.checked = false; fire(b); } });
     await until(() => SCORE.S.ready);
-    if (q.get("w")) q.get("w").split(",").map(Number).forEach((x, i) => { const c = Object.keys(SCORE.CATS)[i]; if (c && Number.isFinite(x)) SCORE.S.weights[c] = Math.min(3, Math.max(0, x)); });
-    if (q.get("gap") && Number.isFinite(+q.get("gap"))) SCORE.S.gap = Math.min(100, Math.max(50, +q.get("gap")));
-    if (q.get("tv") && (q.get("tv") in SCORE.S.inputs || ["score", "off"].includes(q.get("tv")))) SCORE.S.view = q.get("tv");
-    if (q.get("ty")) SCORE.setYear(+q.get("ty"), { linkRecord: false });
-    SCORE.syncControls(); SCORE.draw();
-    const mi = XR_MONTHS.indexOf(q.get("m"));
-    if (mi >= 0) { xr.i = mi; $("xr-range").value = mi; renderXr(); }
-    if (q.get("y")) {
-      await until(() => capacitySeries);
-      _setMode(true);
-      _setYear(+q.get("y"));
+    // Old links scored missing data with gap=; that value is ignored now (missing data is left out).
+    // Printed exhibits carry these links, so say plainly that the numbers may differ from the printout.
+    if (q.has("gap")) {
+      const box = $("old-link");
+      box.innerHTML = `<b>This link was made with an earlier method.</b><span>It scored missing data as ${esc(q.get("gap"))} out of 100. Scores now leave missing data out, so they may differ from a printout made with this link.</span><button class="gn-close" type="button" aria-label="Close this notice">×</button>`;
+      box.hidden = false;
+      box.querySelector(".gn-close").addEventListener("click", () => { box.hidden = true; });
     }
+    if (q.get("w")) {
+      const w = {};
+      q.get("w").split(",").map(Number).forEach((x, i) => { const c = Object.keys(SCORE.CATS)[i]; if (c) w[c] = x; });
+      SCORE.setWeights(w);
+    }
+    if (q.get("tv") && (q.get("tv") in SCORE.S.inputs || ["score", "off"].includes(q.get("tv")))) SCORE.S.view = q.get("tv");
+    SCORE.syncControls(); SCORE.draw();
+    // The date: t= now; older links carried the record month (m=) or the tract year (ty=).
+    const t = q.get("t") || q.get("m") || (q.get("ty") ? `${q.get("ty")}-12` : "");
+    if (T.months.includes(t)) setMonth(t);
+    if (q.get("zip")) await ZIP.search(q.get("zip"), { fly: !q.get("v") });
     return q;
   }
 
@@ -137,7 +135,6 @@
   const cite = (layer, source, url, tier, as_of, status, note) => ({ layer, source, url, tier, as_of, status, note });
   const li = (key, text) => (key ? `<li>${key}<span>${text}</span></li>` : `<li class="lg-note"><span>${text}</span></li>`);
   const triangle = '<svg class="shape" viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><path d="M10 1.5 L19 18 H1 Z" style="fill:var(--g-gas);stroke:var(--colossus);stroke-width:2.5px"/></svg>';
-  const gridYear = () => (TL.on ? TL.year : TL.end);
   const recordsThrough = () => xrLabel();
   const NAACP = "https://storage.courtlistener.com/recap/gov.uscourts.msnd.52261/gov.uscourts.msnd.52261.1.0.pdf";
   const recordCites = (layer, rows) => {
@@ -155,33 +152,40 @@
 
   // ---------- tract layer: score or a single input ----------
   const scoreInputs = () => SCORE.S.order.filter(id => SCORE.S.inputs[id].category in SCORE.CATS);
-  const tractLabel = () => (SCORE.S.view === "score" ? `Injustice score, ${SCORE.S.year}` : `${SCORE.S.inputs[SCORE.S.view].label}, ${SCORE.S.year}`);
+  const tractLabel = () => (SCORE.S.view === "score" ? `Cumulative impact, ${SCORE.S.year}` : `${SCORE.S.inputs[SCORE.S.view].label}, ${SCORE.S.year}`);
   const inputCite = (d, layer) => cite(layer, d.source.name, d.source.url?.startsWith("http") ? d.source.url : "", d.source.tier, d.basis?.[SCORE.S.year] || Object.keys(d.years).join(", "), "", d.notes?.[0]);
   const TRACT_LAYER = {
     id: "tract", label: tractLabel, on: () => SCORE.S.ready && SCORE.S.view !== "off", when: () => "Shelby + DeSoto tracts",
     legend: () => `<li class="sh-seq"><div class="tract-legend">${$("tract-legend").innerHTML}</div></li>` + li("", esc($("tract-note").textContent)) +
-      (SCORE.S.view === "score" ? li("", `Weights: ${Object.entries(SCORE.CATS).map(([c, lab]) => `${lab} ${SCORE.S.weights[c]}`).join(", ")}. Missing data scored as ${SCORE.S.gap}. Screening index from public data, not a finding.`) : ""),
+      (SCORE.S.view === "score" ? li("", `Weights: ${SCORE.DISPLAY.map(c => `${SCORE.CATS[c]} ${SCORE.S.weights[c]}`).join(", ")}. Missing data is left out, never filled in; hatched neighborhoods have less than ${Math.round(SCORE.MIN_COVERAGE * 100)}% of the weighted data and no score. Shading smoothed for display. Screening index from public data, not a finding.`) : ""),
     cites: () => (SCORE.S.view === "score" ? scoreInputs().map(id => inputCite(SCORE.S.inputs[id], `Score: ${SCORE.CATS[SCORE.S.inputs[id].category]}`))
       : [inputCite(SCORE.S.inputs[SCORE.S.view], "Tract layer")]).concat([cite("Tract boundaries", "U.S. Census Bureau TIGERweb, 2020 census tracts", "https://tigerweb.geo.census.gov/", "official")]),
     extra: () => {
       if (SCORE.S.view !== "score") return "";
       const y = String(SCORE.S.year);
-      const rows = Object.entries(SCORE.CATS).map(([c, lab]) => {
-        const ids = scoreInputs().filter(id => SCORE.S.inputs[id].category === c);
+      const rows = SCORE.DISPLAY.map(c => {
+        const lab = SCORE.CATS[c], ids = scoreInputs().filter(id => SCORE.S.inputs[id].category === c);
         return `<tr class="sh-cat"><td colspan="4"><b>${lab}</b> · weight ${SCORE.S.weights[c]}</td></tr>` + ids.map(id => {
           const d = SCORE.S.inputs[id], has = !!d.years[y];
-          return `<tr><td>${esc(d.label)}${SCORE.INPUT_WEIGHT[id] ? ` (counts ×${SCORE.INPUT_WEIGHT[id]} within ${lab})` : ""}</td><td>${has ? `Measured: ${esc(d.basis?.[y] || y)}` : `<b>No data for ${y}: scored as ${SCORE.S.gap}</b>`}</td>` +
+          return `<tr><td>${esc(d.label)}${SCORE.INPUT_WEIGHT[id] ? ` (counts ×${SCORE.INPUT_WEIGHT[id]} within ${lab})` : ""}</td><td>${has ? `Measured: ${esc(d.basis?.[y] || y)}` : `<b>No data for ${y}: left out</b>`}</td>` +
             `<td>${Object.keys(d.years).join(", ")}</td><td>${esc(d.source.name)}</td></tr>`;
         }).join("");
       }).join("");
-      const a = SCORE.countyAverages();
-      return `<h3>Injustice score: what went into ${y}</h3>
-        <p class="sh-small">Each input is ranked against every resident tract in every year 2019–2026 (share of tract-years less burdened, 0–100). Inputs are averaged within categories, and categories are combined with the weights shown. Missing data is never filled in or carried forward; it is scored as ${SCORE.S.gap}. Tracts with fewer than ${SCORE.S.meta.min_pop} residents are not scored. Average across tracts in ${y}: ${Math.round(a.withGap)} with gaps scored; ${a.noGap != null ? Math.round(a.noGap) : "n/a"} counting only measured data. A screening index from public data, not a finding of harm or liability. Full method: docs/injustice-score-method.md.</p>
+      const s = SCORE.yearSummary(+y);
+      return `<h3>Cumulative impact: what went into ${y}</h3>
+        <p class="sh-small">Each input is ranked against every resident neighborhood (census tract) in every year 2019–2026 (share of tract-years less burdened, 0–100). The score is the weighted average of the inputs that were measured; each category's weight is shared among its inputs. Missing data is never filled in, carried forward or given a stand-in value: it is left out, and a neighborhood gets a score only if at least ${Math.round(SCORE.MIN_COVERAGE * 100)}% of the weighted data exists for that year. ${s.scored} of ${s.n} neighborhoods have a score for ${y}${s.scored ? ` (average ${Math.round(s.mean)})` : ""}; the rest are hatched on the map. Neighborhoods with fewer than ${SCORE.S.meta.min_pop} residents are not scored. The map's shading is smoothed for display (Gaussian, about 0.5 km); exact tract values are in the map's details. A screening index from public data, not a finding of harm or liability. Full method: docs/injustice-score-method.md.</p>
         <table class="sh-cite"><thead><tr><th>Input</th><th>${y}</th><th>Years with data</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
   };
 
+  const ZIP_LAYER = {
+    id: "zip", label: () => `Your area: ZIP ${ZIP.current}`, on: () => !!ZIP.current, when: () => recordsThrough(),
+    legend: () => li('<span class="key key-zip"></span>', "ZIP area outline (Census ZIP Code Tabulation Area, 2020)"),
+    cites: () => [cite("ZIP area", "U.S. Census Bureau, 2020 ZIP Code Tabulation Areas and ZCTA-to-tract relationship file", "https://www.census.gov/geographies/reference-files/time-series/geo/relationship-files.2020.html", "official", "2020", "", "ZCTAs approximate ZIP codes")],
+    extra: () => `<h3>Your area: ZIP ${esc(ZIP.current)}, ${esc(recordsThrough())}</h3><div class="sh-zip">${ZIP.sections()}</div>`
+  };
   const LAYERS = [
+    ZIP_LAYER,
     TRACT_LAYER,
     { id: "substations", label: "Substations (today)", on: () => chk("substations"),
       legend: () => li('<span class="sub-icon"><span></span></span>', "Substation, present-day location; not scored"),
@@ -205,19 +209,17 @@
         cite("xAI sites", "Mississippi Free Press: Permit Board grants 41 turbines", "https://www.mississippifreepress.org/mississippi-permit-board-grants-xais-request-for-41-southaven-gas-turbines-to-power-memphis-data-center/", "secondary", "Mar 10, 2026", "permitted"),
         cite("xAI sites", "Scientific American; Mississippi Today (via Our Tupelo)", "https://www.scientificamerican.com/article/spacexais-colossus-data-center-is-fueling-a-massive-backlash/", "secondary", "2026", "reported")
       ] },
-    { id: "plants", label: "Power plants", on: () => chk("plants"), when: () => `${gridYear()}`,
+    { id: "plants", label: "Power plants", on: () => chk("plants"), when: () => `${gridYear()}${gridYear() < tYear() ? " (latest EIA data)" : ""}`,
       legend: () => [...document.querySelectorAll("#plant-types input:checked")].map(b => {
           const t = b.dataset.type;
           return li(shapeSvg(t, 12), `${PLANT_TYPES[t].label} <em>${document.querySelector(`[data-num="${t}"]`)?.textContent || ""}</em>`);
         }).join("") + li("", `Symbol size: capacity online in ${gridYear()}; symbol type: largest fuel`),
       cites: () => [cite("Power plants", "U.S. EIA Form 860 generator data, 2025", "https://www.eia.gov/electricity/data/eia860/", "official", "2025", "", "Retirements recorded only since 1995"),
         cite("Power plants", "U.S. EPA Clean Air Markets (emissions in plant details)", "https://campd.epa.gov/", "official", "2025")] },
-    { id: "lines", label: "Transmission lines", on: () => chk("lines"), when: () => `${gridYear()}`,
+    { id: "lines", label: "Transmission lines", on: () => chk("lines"), when: () => "today",
       legend: () => [["v500", "500 kV"], ["v230", "220–287 kV"], ["v161", "100–161 kV"], ["vlow", "69 kV and below"], ["vna", "Voltage not listed"]]
-          .map(([k, t]) => li(`<span class="key key-v key-${k}"></span>`, t)).join("") +
-        (TL.on ? li('<span class="key key-v key-est"></span>', `Faded: in-service year estimated. Lines shown were in service by ${TL.year}`) : ""),
-      cites: () => [cite("Transmission lines", "HIFLD Electric Power Transmission Lines", "https://hifld-geoplatform.hub.arcgis.com/", "official", "", "", "Clipped to the TVA area"),
-        ...(TL.on ? [cite("Transmission lines", "In-service years: OpenStreetMap contributors (ODbL); the rest estimated", "https://www.openstreetmap.org/copyright", "official+derived", "", "estimated", lineShare ? `${Math.round(lineShare["0"] * 100)}% of line-miles have a recorded year` : "")] : [])] },
+          .map(([k, t]) => li(`<span class="key key-v key-${k}"></span>`, t)).join("") + li("", "Present-day network, shown the same at every date"),
+      cites: () => [cite("Transmission lines", "HIFLD Electric Power Transmission Lines", "https://hifld-geoplatform.hub.arcgis.com/", "official", "", "", "Clipped to the TVA area; present-day network")] },
     { id: "counts", label: "Turbine counts", on: () => chk("counts"), when: () => recordsThrough(),
       legend: () => li('<span class="count-icon"><span>35</span></span>', "Latest turbine count at the site") +
         li('<span class="count-icon"><span class="alleged">35*</span></span>', "* the latest count is an allegation (court filing)"),
@@ -328,10 +330,8 @@
     const on = active();
     const by = $("ex-by").value.trim();
     $("sh-title").textContent = $("ex-title").value.trim() || "Untitled exhibit";
-    const meta = [`Generated ${fmtStamp(generatedAt)}`];
-    if (on.some(l => GRID_LAYERS.includes(l.id))) meta.push(`Grid shown as of ${gridYear()}`);
-    if (on.some(l => RECORD_LAYERS.includes(l.id))) meta.push(`xAI record through ${recordsThrough()}`);
-    if (TRACT_LAYER.on()) meta.push(`Tract year ${SCORE.S.year}`);
+    const meta = [`Generated ${fmtStamp(generatedAt)}`, `Map date ${recordsThrough()}`];
+    if (ZIP.current) meta.push(`ZIP ${ZIP.current}`);
     meta.push(`Data version ${DATA_VERSION}`);
     if (by) meta.push(`Prepared by ${by}`);
     $("sh-meta").textContent = meta.join(" · ");

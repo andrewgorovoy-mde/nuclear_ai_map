@@ -1,24 +1,37 @@
 // =====================================================================================
-//  TRACT LAYERS + INJUSTICE SCORE — Shelby County, TN and DeSoto County, MS, 2019–2026.
-//  Loaded after the inline script in explore.html (shares map, esc, prov, palette, …) and before map-tool.js.
+//  TRACT LAYERS + CUMULATIVE IMPACT — Shelby County, TN and DeSoto County, MS, 2019–2026.
+//  Loaded after the inline script in explore.html (shares map, esc, prov, panelPadding, …) and before map-tool.js.
 //  Method: docs/injustice-score-method.md. Inputs: data/inputs/*.json (format: tools/INPUTS.md).
 //
-//  Rules the code must keep:
-//   - A missing input is never filled or carried forward. It scores as the "data gap" value instead.
+//  Rules the code must keep (decided Nov 27, 2026):
+//   - Nothing is assumed. A missing input is left out of the score. It is never filled in, carried
+//     forward or given a stand-in value.
+//   - Every score says how much of the data behind it exists ("coverage"). Below MIN_COVERAGE a tract
+//     gets no score at all and is drawn hatched, so gaps are impossible to miss.
 //   - Each input is ranked against all tract-years together (share strictly less burdened), so years compare.
 //   - Tracts with almost no residents are never ranked or scored.
+//   - The smooth surface is for display only. It is built from scored tracts alone, so it never paints a
+//     value into a tract without one; popups always give the exact tract numbers.
 // =====================================================================================
 const SCORE = (() => {
   const $ = id => document.getElementById(id);
   const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  const BEFORE_YEAR = 2023;              // last full year before Colossus 1 (mid-2024)
+  // Key order is the order of the weights in share links (w=); DISPLAY sets the order on screen.
   const CATS = {
-    health: "Health", income: "Income", noise: "Noise", air: "Air pollution", infrastructure: "Infrastructure nearby", legal: "Legal activity"
+    health: "Health", income: "Income and poverty", noise: "Noise", air: "Air pollution",
+    infrastructure: "Power plants and turbines", legal: "Legal activity"
   };
-  // Within-category weights: absenteeism is a weak, confounded stand-in, so it counts a quarter as much.
+  const DISPLAY = ["health", "air", "noise", "infrastructure", "income", "legal"];
+  // Health first: everyone has a right to a healthy environment, and pollution and noise challenge it directly.
+  const DEFAULT_WEIGHTS = { health: 3, air: 2, noise: 2, infrastructure: 1, income: 1, legal: 1 };
+  // Within a category: absenteeism is a weak, confounded stand-in, so it counts a quarter as much.
   const INPUT_WEIGHT = { absenteeism: 0.25 };
+  // A tract-year gets a score only if at least this share of the weighted inputs was measured.
+  const MIN_COVERAGE = 0.5;
   const S = {
-    year: 2024, view: "score", gap: 75,
-    weights: Object.fromEntries(Object.keys(CATS).map(k => [k, 1])),
+    year: typeof tYear === "function" ? tYear() : 2024, view: "score",
+    weights: { ...DEFAULT_WEIGHTS }, eff: {},
     inputs: {}, order: [], meta: {}, shapes: null, layer: null, ready: false, ranks: {}
   };
 
@@ -33,6 +46,8 @@ const SCORE = (() => {
     const files = await Promise.all(index.inputs.map(i => load(i.file).catch(e => (console.warn("Input unavailable:", e), null))));
     files.filter(Boolean).forEach(d => { S.inputs[d.id] = d; S.order.push(d.id); });
     S.order.forEach(rankInput);
+    computeEff();
+    buildGrid();
     S.ready = true;
     buildControls();
     draw();
@@ -40,8 +55,11 @@ const SCORE = (() => {
   }
 
   const resident = g => S.meta.tracts[g] && !S.meta.tracts[g].no_residents;
+  const residents = () => Object.keys(S.meta.tracts).filter(resident);
   const scored = d => d.category in CATS;
+  const scoredIds = () => S.order.filter(id => scored(S.inputs[id]));
   const val = (d, y, g) => (d.years[y] ? d.years[y][g] : undefined);   // undefined = no data that year, null = not this tract
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 
   // Percentile = share of all resident tract-years (within the input's rank group) that are strictly less burdened.
   function rankInput(id) {
@@ -52,6 +70,7 @@ const SCORE = (() => {
     groups.forEach(years => {
       const vals = [];
       years.forEach(y => d.years[y] && Object.entries(d.years[y]).forEach(([g, x]) => { if (x != null && resident(g)) vals.push(x); }));
+      if (!vals.length) return;
       vals.sort((a, b) => a - b);
       const lower = x => { let lo = 0, hi = vals.length; while (lo < hi) { const m = (lo + hi) >> 1; vals[m] < x ? lo = m + 1 : hi = m; } return lo; };
       const higher = x => { let lo = 0, hi = vals.length; while (lo < hi) { const m = (lo + hi) >> 1; vals[m] <= x ? lo = m + 1 : hi = m; } return vals.length - lo; };
@@ -59,98 +78,220 @@ const SCORE = (() => {
     });
   }
 
-  // One input for one tract-year: measured percentile, or the gap value.
+  // Each input's weight in the whole score: its category's weight, shared among the category's inputs.
+  // So a weak stand-in that happens to be the only health input present never carries all of Health.
+  function computeEff() {
+    S.eff = {};
+    Object.keys(CATS).forEach(c => {
+      const ids = scoredIds().filter(id => S.inputs[id].category === c);
+      const tot = ids.reduce((a, id) => a + (INPUT_WEIGHT[id] ?? 1), 0);
+      ids.forEach(id => { S.eff[id] = tot ? S.weights[c] * (INPUT_WEIGHT[id] ?? 1) / tot : 0; });
+    });
+  }
+
+  // One input for one tract-year: its percentile if measured; otherwise why it is missing.
   function inputScore(id, y, g) {
     const x = val(S.inputs[id], String(y), g);
-    if (x == null || !S.ranks[id][y]) return { gap: true, score: S.gap, raw: x === null ? null : undefined };
-    return { gap: false, score: S.ranks[id][y].pct(x), raw: x };
+    if (x == null || !S.ranks[id]?.[y]) return { measured: false, raw: x, why: x === null ? "tract" : "year" };
+    return { measured: true, pct: S.ranks[id][y].pct(x), raw: x };
   }
 
+  // The cumulative impact of one tract-year: the weighted mean of the inputs that were measured,
+  // plus coverage = the share of the total weight that was measured. No score below MIN_COVERAGE.
   function tractScore(g, y = S.year) {
     if (!resident(g)) return null;
+    let num = 0, den = 0, all = 0;
     const cats = {};
-    let num = 0, den = 0;
-    Object.keys(CATS).forEach(c => {
-      const ids = S.order.filter(id => S.inputs[id].category === c);
+    DISPLAY.forEach(c => {
+      const ids = scoredIds().filter(id => S.inputs[id].category === c);
       if (!ids.length) return;
-      let n = 0, w = 0, measured = 0;
+      let cn = 0, cd = 0, measured = 0;
       const parts = ids.map(id => {
-        const r = inputScore(id, y, g), wi = INPUT_WEIGHT[id] ?? 1;
-        n += r.score * wi; w += wi; if (!r.gap) measured++;
-        return { id, ...r };
+        const r = inputScore(id, y, g), w = S.eff[id] || 0;
+        all += w;
+        if (r.measured) { num += w * r.pct; den += w; cn += w * r.pct; cd += w; measured++; }
+        return { id, w, ...r };
       });
-      cats[c] = { score: n / w, parts, measured, total: ids.length };
-      num += cats[c].score * S.weights[c]; den += S.weights[c];
+      cats[c] = { score: cd ? cn / cd : null, measured, total: ids.length, parts };
     });
-    return { score: den ? num / den : null, cats };
+    const coverage = all ? den / all : 0;
+    return { score: den && coverage >= MIN_COVERAGE ? num / den : null, coverage, cats };
   }
 
-  // County-wide averages, with gaps scored and with gap inputs left out (so readers can see what really moved).
-  function countyAverages(y = S.year) {
-    const res = Object.keys(S.meta.tracts).filter(resident);
-    const withGap = res.map(g => tractScore(g, y).score);
-    const noGap = res.map(g => {
-      let num = 0, den = 0;
-      Object.keys(CATS).forEach(c => {
-        const parts = S.order.filter(id => S.inputs[id].category === c).map(id => ({ id, ...inputScore(id, y, g) })).filter(p => !p.gap);
-        if (!parts.length) return;
-        const w = parts.reduce((a, p) => a + (INPUT_WEIGHT[p.id] ?? 1), 0);
-        num += parts.reduce((a, p) => a + p.score * (INPUT_WEIGHT[p.id] ?? 1), 0) / w * S.weights[c]; den += S.weights[c];
-      });
-      return den ? num / den : null;
-    }).filter(x => x != null);
-    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
-    return { withGap: mean(withGap), noGap: noGap.length ? mean(noGap) : null };
+  // Latest year, up to `upto`, in which this tract has a score.
+  function lastScoredYear(g, upto = S.year) {
+    for (let y = Math.min(upto, YEARS.at(-1)); y >= YEARS[0]; y--) {
+      const t = tractScore(g, y);
+      if (t?.score != null) return { year: y, ...t };
+    }
+    return null;
   }
+
+  // What a year looks like across both counties: how many tracts are scored, typical coverage, what has no data.
+  function yearSummary(y = S.year) {
+    const res = residents(), ts = res.map(g => tractScore(g, y));
+    const sc = ts.filter(t => t.score != null).map(t => t.score);
+    const covs = ts.map(t => t.coverage).sort((a, b) => a - b);
+    const missing = scoredIds().filter(id => !S.inputs[id].years[String(y)] && (S.eff[id] || 0) > 0);
+    return { n: res.length, scored: sc.length, mean: sc.length ? mean(sc) : null, coverage: covs[Math.floor((covs.length - 1) / 2)] || 0, missing };
+  }
+  const bestYear = () => {
+    let best = null;
+    YEARS.forEach(y => { const s = yearSummary(y); if (s.scored && (!best || y > best)) best = y; });
+    return best;
+  };
 
   // ---------- drawing ----------
+  map.createPane("tractsurface");
+  map.getPane("tractsurface").style.zIndex = 375;      // the smooth surface, under the tract hatching
+  map.getPane("tractsurface").style.pointerEvents = "none";
   map.createPane("tracts");
   map.getPane("tracts").style.zIndex = 380;            // above the basemap and satellite patches, below lines and markers
   const svg = L.svg({ pane: "tracts", padding: 0.5 });
-  const SEQ5 = ["#f1ede4", "#d8c9b0", "#b89a76", "#8a5c3c", "#4f2a1b"];      // warm burden ramp, light → dark
-  const HATCH = "url(#tract-hatch)";
+  const SEQ5 = ["#f1ede4", "#d8c9b0", "#b89a76", "#8a5c3c", "#4f2a1b"];      // single-input classes, light → dark
+  // Cumulative impact: one continuous heat ramp, 0 → 100.
+  const HEAT = [[0, [255, 246, 204]], [25, [253, 210, 118]], [50, [243, 139, 60]], [75, [205, 59, 41]], [100, [108, 16, 52]]];
+  const HEAT_ALPHA = 0.82;
+  const heatRgb = x => {
+    for (let k = 1; k < HEAT.length; k++) if (x <= HEAT[k][0]) {
+      const [x0, c0] = HEAT[k - 1], [x1, c1] = HEAT[k], f = (x - x0) / (x1 - x0);
+      return c0.map((c, i) => Math.round(c + (c1[i] - c) * f));
+    }
+    return HEAT.at(-1)[1];
+  };
+  const heatCss = `linear-gradient(90deg, ${HEAT.map(([x, c]) => `rgba(${c.join(",")},${HEAT_ALPHA}) ${x}%`).join(", ")})`;
+  const HATCH = "url(#tract-hatch)", EMPTY = "url(#tract-empty)";
 
   function ensureHatch() {
     const root = svg._container;
     if (!root || root.querySelector("#tract-hatch")) return;
-    root.insertAdjacentHTML("afterbegin", `<defs><pattern id="tract-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <rect width="6" height="6" fill="#ffffff" fill-opacity="0.35"/><line x1="0" y1="0" x2="0" y2="6" stroke="#8c8c8c" stroke-width="1.2"/></pattern>
+    root.insertAdjacentHTML("afterbegin", `<defs><pattern id="tract-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="#ffffff" fill-opacity="0.6"/><line x1="0" y1="0" x2="0" y2="7" stroke="#5f5f5f" stroke-width="1.6" stroke-opacity="0.75"/></pattern>
       <pattern id="tract-empty" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#e8e8e8" fill-opacity="0.5"/><circle cx="4" cy="4" r="0.9" fill="#9a9a9a"/></pattern></defs>`);
   }
 
-  // Classes: score views use fixed 0–100 steps (comparable across years); raw views use quintiles of all tract-years.
+  // ----- smooth surface: a Web Mercator grid over the two counties, so the image lines up with the map -----
+  const CELL = 250;          // grid cell, Web Mercator metres (about 205 m on the ground here)
+  const SIGMA = 600;         // smoothing radius (Gaussian sigma), Web Mercator metres (about 490 m)
+  const G = { w: 0, h: 0, idx: null, tracts: [], bounds: null, overlay: null, canvas: document.createElement("canvas") };
+  const SM = L.Projection.SphericalMercator;
+
+  // Which tract each grid cell's centre falls in: a scanline fill of every tract polygon.
+  function buildGrid() {
+    const feats = S.shapes.features;
+    const proj = feats.map(f => {
+      const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+      return polys.flat().map(ring => ring.map(([lng, lat]) => { const p = SM.project(L.latLng(lat, lng)); return [p.x, p.y]; }));
+    });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    proj.flat(2).forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    const pad = SIGMA * 3;
+    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    G.w = Math.ceil((x1 - x0) / CELL); G.h = Math.ceil((y1 - y0) / CELL);
+    const top = y0 + G.h * CELL;
+    G.idx = new Int16Array(G.w * G.h).fill(-1);
+    G.tracts = feats.map(f => f.properties.geoid);
+    proj.forEach((rings, ti) => {
+      let ry0 = Infinity, ry1 = -Infinity;
+      rings.forEach(r => r.forEach(([, y]) => { ry0 = Math.min(ry0, y); ry1 = Math.max(ry1, y); }));
+      const r0 = Math.max(0, Math.floor((top - ry1) / CELL)), r1 = Math.min(G.h - 1, Math.ceil((top - ry0) / CELL));
+      for (let row = r0; row <= r1; row++) {
+        const yc = top - (row + 0.5) * CELL, xs = [];
+        rings.forEach(r => {
+          for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+            const [xa, ya] = r[i], [xb, yb] = r[j];
+            if ((ya > yc) !== (yb > yc)) xs.push(xa + (yc - ya) / (yb - ya) * (xb - xa));
+          }
+        });
+        xs.sort((a, b) => a - b);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          const c0 = Math.max(0, Math.ceil((xs[k] - x0) / CELL - 0.5)), c1 = Math.min(G.w - 1, Math.floor((xs[k + 1] - x0) / CELL - 0.5));
+          for (let c = c0; c <= c1; c++) G.idx[row * G.w + c] = ti;
+        }
+      }
+    });
+    G.bounds = L.latLngBounds(SM.unproject(L.point(x0, y0)), SM.unproject(L.point(x0 + G.w * CELL, top)));
+    G.canvas.width = G.w; G.canvas.height = G.h;
+  }
+
+  // Separable Gaussian blur, in place.
+  function blur(a, w, h, sigma) {
+    const r = Math.ceil(sigma * 3), k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
+    const tmp = new Float32Array(a.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let i = -r; i <= r; i++) { const xx = x + i; if (xx >= 0 && xx < w) s += a[y * w + xx] * k[i + r]; }
+      tmp[y * w + x] = s;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let i = -r; i <= r; i++) { const yy = y + i; if (yy >= 0 && yy < h) s += tmp[yy * w + x] * k[i + r]; }
+      a[y * w + x] = s;
+    }
+  }
+
+  // Normalised smoothing: blur (value × mask) and the mask apart, then divide. Only cells inside a scored
+  // tract are painted, so the surface never reaches into a tract with no score.
+  function renderSurface() {
+    const scores = G.tracts.map(g => tractScore(g)?.score ?? NaN);
+    const n = G.w * G.h, V = new Float32Array(n), M = new Float32Array(n), own = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      const t = G.idx[k];
+      if (t >= 0 && !Number.isNaN(scores[t])) { V[k] = scores[t]; M[k] = 1; own[k] = 1; }
+    }
+    const sig = SIGMA / CELL;
+    blur(V, G.w, G.h, sig); blur(M, G.w, G.h, sig);
+    const ctx = G.canvas.getContext("2d"), img = ctx.createImageData(G.w, G.h), d = img.data;
+    for (let k = 0; k < n; k++) {
+      if (!own[k] || M[k] < 1e-6) continue;
+      const c = heatRgb(Math.max(0, Math.min(100, V[k] / M[k])));
+      d[k * 4] = c[0]; d[k * 4 + 1] = c[1]; d[k * 4 + 2] = c[2]; d[k * 4 + 3] = Math.round(HEAT_ALPHA * 255);
+    }
+    ctx.putImageData(img, 0, 0);
+    const url = G.canvas.toDataURL("image/png");
+    if (!G.overlay) G.overlay = L.imageOverlay(url, G.bounds, { pane: "tractsurface", interactive: false, className: "tract-surface" });
+    else G.overlay.setUrl(url);
+    if (!map.hasLayer(G.overlay)) G.overlay.addTo(map);
+  }
+
+  // Single-input classes: quintiles of all tract-years.
   let breaks = [];
   function computeBreaks() {
-    if (S.view === "score") { breaks = [20, 40, 60, 80]; return; }
-    const d = S.inputs[S.view];
-    const all = [];
+    if (S.view === "score") { breaks = []; return; }
+    const d = S.inputs[S.view], all = [];
     Object.values(d.years).forEach(o => Object.entries(o).forEach(([g, x]) => { if (x != null && resident(g)) all.push(x); }));
     all.sort((a, b) => a - b);
     breaks = [0.2, 0.4, 0.6, 0.8].map(q => all[Math.floor(q * (all.length - 1))]);
-    if (d.direction === "lower_worse") breaks = breaks.slice();     // colors flip below
   }
   const classOf = x => { let i = 0; while (i < breaks.length && x >= breaks[i]) i++; return i; };
 
+  // Per tract: "empty" (no residents), "gap" (no score / no data this year) or a value.
+  let tcache = {};
   function tractValue(g) {
     if (!resident(g)) return { kind: "empty" };
-    if (S.view === "score") { const t = tractScore(g); return t?.score == null ? { kind: "gap" } : { kind: "value", x: t.score }; }
+    if (S.view === "score") {
+      const t = tcache[g] ?? (tcache[g] = tractScore(g));
+      return t.score == null ? { kind: "gap", t } : { kind: "value", x: t.score, t };
+    }
     const x = val(S.inputs[S.view], String(S.year), g);
-    return x == null ? { kind: x === null ? "gapTract" : "gap" } : { kind: "value", x };
+    return x == null ? { kind: "gap" } : { kind: "value", x };
   }
 
   function styleFor(g, hover) {
     const t = tractValue(g);
-    const base = { color: hover ? "#141414" : "#ffffff", weight: hover ? 2 : 0.6, opacity: 1, fillOpacity: 0.78 };
-    if (t.kind === "empty") return { ...base, fillColor: "url(#tract-empty)", fillOpacity: 1 };
-    if (t.kind !== "value") return { ...base, fillColor: HATCH, fillOpacity: 1 };
+    const edge = { color: hover ? "#141414" : "#ffffff", weight: hover ? 2.5 : 0.6, opacity: 1 };
+    if (t.kind === "empty") return { ...edge, fillColor: EMPTY, fillOpacity: 1 };
+    if (t.kind === "gap") return { ...edge, color: hover ? "#141414" : "#5f5f5f", weight: hover ? 2.5 : 0.6, opacity: hover ? 1 : 0.55, fillColor: HATCH, fillOpacity: 1 };
+    // The smooth surface paints scored tracts; the polygon itself stays clear, with an outline only on hover.
+    if (S.view === "score") return { ...edge, opacity: hover ? 1 : 0, fillColor: "#000", fillOpacity: 0 };
     let k = classOf(t.x);
-    if (S.view !== "score" && S.inputs[S.view].direction === "lower_worse") k = 4 - k;
-    if (S.view !== "score" && S.inputs[S.view].direction === "none") k = classOf(t.x);
-    return { ...base, fillColor: SEQ5[k] };
+    if (S.inputs[S.view].direction === "lower_worse") k = 4 - k;
+    return { ...edge, fillColor: SEQ5[k], fillOpacity: 0.78 };
   }
 
   function draw() {
     if (!S.ready) return;
+    tcache = {};
     computeBreaks();
     if (!S.layer) {
       S.layer = L.geoJSON(S.shapes, {
@@ -160,116 +301,209 @@ const SCORE = (() => {
           const g = f.properties.geoid;
           layer.on("mouseover", () => layer.setStyle(styleFor(g, true)));
           layer.on("mouseout", () => layer.setStyle(styleFor(g, false)));
-          layer.on("click", e => L.popup({ maxWidth: 380, minWidth: 300, maxHeight: 420, autoPanPaddingTopLeft: panelPadding() })
+          layer.on("click", e => L.popup({ maxWidth: 400, minWidth: 300, maxHeight: 440, autoPanPaddingTopLeft: panelPadding() })
             .setLatLng(e.latlng).setContent(popup(g)).openOn(map));
         }
       });
     }
-    if (S.view === "off") { map.removeLayer(S.layer); renderLegend(); return; }
+    if (S.view === "off") {
+      map.removeLayer(S.layer);
+      if (G.overlay) map.removeLayer(G.overlay);
+      renderLegend(); renderNotice(); return;
+    }
     if (!map.hasLayer(S.layer)) S.layer.addTo(map);
     ensureHatch();
+    if (S.view === "score") renderSurface();
+    else if (G.overlay) map.removeLayer(G.overlay);
     S.layer.eachLayer(l => l.setStyle(styleFor(l.feature.properties.geoid, false)));
     renderLegend();
+    renderNotice();
   }
 
   // ---------- popup: everything that went into this tract's number ----------
   const fmt = (x, d) => (x == null ? "" : Math.abs(x) >= 1000 ? Math.round(x).toLocaleString("en-US") : (+x.toFixed(d?.unit?.startsWith("%") ? 1 : 2)).toString());
+  const pct = c => `${Math.round(c * 100)}%`;
+  const missingText = (p, y) => (p.why === "tract" ? "Not published for this neighborhood" : `No data for ${y}`);
+  function inputRows(t, y) {
+    return DISPLAY.filter(c => t.cats[c]).map(c => {
+      const cat = t.cats[c];
+      return `<tr class="tr-cat"><th>${CATS[c]}</th><td>${cat.score == null ? "—" : Math.round(cat.score)}</td><td>${cat.measured}/${cat.total} measured · weight ${S.weights[c]}</td></tr>` +
+        cat.parts.map(p => {
+          const d = S.inputs[p.id];
+          const what = p.measured ? `${fmt(p.raw, d)} ${esc(d.unit)}` : `<em class="tr-gap">${missingText(p, y)}: left out</em>`;
+          return `<tr${p.measured ? "" : ' class="tr-missing"'}><td>${esc(d.label)}</td><td>${p.measured ? Math.round(p.pct) : "—"}</td><td>${what}${p.measured && d.basis?.[y] ? `<span>${esc(d.basis[y])}</span>` : ""}</td></tr>`;
+        }).join("");
+    }).join("");
+  }
   function popup(g) {
-    const m = S.meta.tracts[g];
-    const head = `<div class="tr-pop"><h3>${esc(m.name)}, ${esc(m.county)}</h3><p class="tr-sub">Tract ${g} · ${m.pop != null ? `${Math.round(m.pop).toLocaleString("en-US")} residents (ACS 2020–24)` : ""}</p>`;
+    const m = S.meta.tracts[g], y = S.year;
+    const head = `<div class="tr-pop"><h3>${esc(m.name)}, ${esc(m.county)}</h3><p class="tr-sub">Tract ${esc(g)} · ${m.pop != null ? `${Math.round(m.pop).toLocaleString("en-US")} residents (ACS 2020–24)` : ""}</p>`;
     if (m.no_residents) return head + `<p>No residents (fewer than ${S.meta.min_pop}). Not ranked or scored.</p></div>`;
     const t = tractScore(g);
-    const rows = Object.entries(t.cats).map(([c, cat]) => `
-      <tr class="tr-cat"><th>${CATS[c]}</th><td>${Math.round(cat.score)}</td><td>${cat.measured}/${cat.total} measured · weight ${S.weights[c]}</td></tr>` +
-      cat.parts.map(p => {
-        const d = S.inputs[p.id];
-        const what = p.gap ? `<em class="tr-gap">no data ${S.year}: gap ${S.gap}</em>` : `${fmt(p.raw, d)} ${esc(d.unit)}`;
-        return `<tr><td>${esc(d.label)}</td><td>${Math.round(p.score)}</td><td>${what}${d.basis?.[S.year] ? `<span>${esc(d.basis[S.year])}</span>` : ""}</td></tr>`;
-      }).join("")).join("");
-    const ctx = S.inputs.black_pct ? val(S.inputs.black_pct, String(S.year), g) : undefined;
-    return head + `<p class="tr-score"><b>${Math.round(t.score)}</b> injustice score, ${S.year} <span>0–100 · screening index from public data, not a finding</span></p>
-      <table class="tr-table"><thead><tr><th>Input</th><th>Score</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>
-      ${ctx != null ? `<p class="tr-ctx">Context, not scored: Black residents ${ctx}% (ACS ${S.year - 4}–${S.year})</p>` : ""}</div>`;
+    let lead;
+    if (t.score != null) {
+      lead = `<p class="tr-score"><b>${Math.round(t.score)}</b> cumulative impact, ${y}<span>0–100, compared with every neighborhood-year 2019–2026 in Shelby and DeSoto counties. Based on ${pct(t.coverage)} of the weighted data; missing inputs are left out, never filled in. A screening index from public data, not a finding.</span></p>`;
+    } else {
+      const last = lastScoredYear(g, y - 1);
+      lead = `<p class="tr-score tr-noscore"><b>No score</b> for ${y}<span>Only ${pct(t.coverage)} of the weighted data exists for this year; a score needs at least ${pct(MIN_COVERAGE)}. Nothing is filled in.${last ? ` Latest year with a score: ${last.year} (${Math.round(last.score)}).` : ""}</span></p>`;
+    }
+    const ctx = S.inputs.black_pct ? val(S.inputs.black_pct, String(y), g) : undefined;
+    return head + lead + (S.view === "score" ? `<p class="tr-ctx">The map's shading is smoothed for display; these are the exact values for this tract.</p>` : "") +
+      `<table class="tr-table"><thead><tr><th>Input</th><th>Rank</th><th>Value</th></tr></thead><tbody>${inputRows(t, y)}</tbody></table>
+      ${ctx != null ? `<p class="tr-ctx">Context, not scored: Black residents ${ctx}% (ACS ${y - 4}–${y})</p>` : ""}</div>`;
   }
 
   // ---------- panel controls ----------
+  // Years as compact text: "2019–2023", "2019, 2022–2026".
+  function yearsText(keys) {
+    const ys = [...new Set(keys.map(Number))].filter(Number.isFinite).sort((a, b) => a - b), runs = [];
+    ys.forEach(y => { const r = runs.at(-1); r && y === r[1] + 1 ? (r[1] = y) : runs.push([y, y]); });
+    return runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
+  }
+  // Shade options in each Layers group come from the data index, so a new input appears on its own.
+  const PREFERRED = ["asthma", "cancer", "copd", "asthma_er", "absenteeism", "pm25_model", "o3_model", "monitor_gap"];
+  const byCat = c => S.order.filter(id => S.inputs[id].category === c)
+    .sort((a, b) => (PREFERRED.indexOf(a) + 1 || 99) - (PREFERRED.indexOf(b) + 1 || 99));
   function buildControls() {
-    const viewSel = $("tract-view");
-    const opt = id => `<option value="${id}">${esc(S.inputs[id].label)}</option>`;
-    const byCat = c => S.order.filter(id => S.inputs[id].category === c);
-    viewSel.innerHTML = `<option value="score">Injustice score</option><option value="off">Off</option>` +
-      Object.entries({ ...CATS, context: "Context (not scored)" }).map(([c, lab]) => byCat(c).length ? `<optgroup label="${lab}">${byCat(c).map(opt).join("")}</optgroup>` : "").join("");
-    viewSel.value = S.view;
-    viewSel.addEventListener("change", () => setView(viewSel.value));
+    document.querySelectorAll(".shades[data-cat]").forEach(box => {
+      box.setAttribute("role", "radiogroup");
+      box.setAttribute("aria-label", "Shade neighborhoods by");
+      box.innerHTML = byCat(box.dataset.cat).map(id => {
+        const d = S.inputs[id];
+        return `<label class="shade-row"><input type="radio" name="tract-view" value="${esc(id)}"><span class="lt-text">${esc(d.label)} <span class="hint">By neighborhood · ${esc(yearsText(Object.keys(d.years)))}</span></span></label>`;
+      }).join("") || `<p class="sub-note">No neighborhood data in this group.</p>`;
+    });
+    document.addEventListener("change", e => {
+      if (e.target.name === "tract-view") setView(e.target.value);
+    });
 
-    $("tract-year").addEventListener("input", e => setYear(+e.target.value));
-    $("score-weights").innerHTML = Object.entries(CATS).map(([c, lab]) => `
-      <label class="wt"><span>${lab}</span><input type="range" min="0" max="3" step="0.5" value="${S.weights[c]}" data-cat="${c}"><output>${S.weights[c]}</output></label>`).join("") +
-      `<label class="wt wt-gap"><span>Missing data counts as</span><input type="range" min="50" max="100" step="5" value="${S.gap}" id="gap-val"><output>${S.gap}</output></label>`;
+    $("score-weights").innerHTML = DISPLAY.map(c => `
+      <label class="wt"><span>${CATS[c]}</span><input type="range" min="0" max="3" step="0.5" value="${S.weights[c]}" data-cat="${c}"><output>${S.weights[c]}</output></label>`).join("") +
+      `<button class="btn wt-reset" type="button" id="wt-reset">Back to the default weights</button>`;
     $("score-weights").addEventListener("input", e => {
       const el = e.target;
-      if (el.dataset.cat) S.weights[el.dataset.cat] = +el.value;
-      if (el.id === "gap-val") S.gap = +el.value;
+      if (!el.dataset.cat) return;
+      S.weights[el.dataset.cat] = +el.value;
       el.nextElementSibling.textContent = el.value;
-      draw();
-      document.dispatchEvent(new CustomEvent("score:change"));
+      weightsChanged();
     });
-    // Quick buttons in each group: one tract layer at a time.
-    document.querySelectorAll(".views").forEach(box => {
-      box.innerHTML = box.dataset.views.split(",").filter(id => S.inputs[id])
-        .map(id => `<button type="button" class="vbtn" data-view="${id}">${esc(S.inputs[id].label)}</button>`).join("");
-      box.addEventListener("click", e => {
-        const b = e.target.closest("[data-view]");
-        if (b) setView(S.view === b.dataset.view ? "score" : b.dataset.view);
-      });
-    });
+    $("wt-reset").addEventListener("click", () => { S.weights = { ...DEFAULT_WEIGHTS }; weightsChanged(); });
     syncControls();
+    renderMethod();
+  }
+  function weightsChanged() {
+    computeEff();
+    // Moving a weight only makes sense on the cumulative map: switch to it, so the slider never looks broken.
+    if (S.view !== "score") S.view = "score";
+    syncControls();
+    draw();
+    renderMethod();
+    document.dispatchEvent(new CustomEvent("score:change"));
   }
   function syncControls() {
-    document.querySelectorAll(".vbtn").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === S.view)));
-    $("tract-year").value = S.year;
+    document.querySelectorAll('input[name="tract-view"]').forEach(r => { r.checked = r.value === S.view; });
     $("tract-year-out").textContent = S.year;
-    $("tract-view").value = S.view;
     document.querySelectorAll("#score-weights [data-cat]").forEach(el => { el.value = S.weights[el.dataset.cat]; el.nextElementSibling.textContent = el.value; });
-    const gv = $("gap-val"); if (gv) { gv.value = S.gap; gv.nextElementSibling.textContent = S.gap; }
-    $("score-weights-wrap").hidden = S.view !== "score";
   }
 
+  // ---------- Method tab: coverage by year, and what goes into each part ----------
+  function renderMethod() {
+    const cov = $("method-coverage"), ins = $("method-inputs");
+    if (!cov || !ins || !S.ready) return;
+    cov.innerHTML = YEARS.map(y => {
+      const s = yearSummary(y), ok = s.scored >= s.n * 0.5, w = Math.round(s.coverage * 100);
+      return `<div class="m-year${ok ? "" : " gap"}"><span class="m-y">${y}</span>
+        <span class="m-bar"><i style="width:${w}%"></i><b style="left:${Math.round(MIN_COVERAGE * 100)}%"></b></span>
+        <span class="m-t">${w}% of data · ${ok ? `${s.scored} scored` : "no scores"}</span></div>`;
+    }).join("") + `<p class="m-legend"><b></b>Half the weighted data: the minimum for a score</p>`;
+    const total = Object.values(S.eff).reduce((a, b) => a + b, 0) || 1;
+    ins.innerHTML = DISPLAY.map(c => {
+      const ids = scoredIds().filter(id => S.inputs[id].category === c);
+      const share = ids.reduce((a, id) => a + (S.eff[id] || 0), 0) / total;
+      return `<div class="m-cat"><p class="m-cat-h"><b>${CATS[c]}</b><span>weight ${S.weights[c]} · ${Math.round(share * 100)}% of the score</span></p><ul>` +
+        ids.map(id => `<li><span>${esc(S.inputs[id].label)}${INPUT_WEIGHT[id] ? " (counts ¼)" : ""}</span><em>${esc(yearsText(Object.keys(S.inputs[id].years)))}</em></li>`).join("") + `</ul></div>`;
+    }).join("");
+  }
+
+  // What has no data at all in a year, named by category: "noise" if none of it exists, "some health data" if part does.
+  function missingByCategory(s) {
+    const gone = DISPLAY.map(c => {
+      const ids = scoredIds().filter(id => S.inputs[id].category === c && (S.eff[id] || 0) > 0);
+      const miss = ids.filter(id => s.missing.includes(id));
+      if (!ids.length || !miss.length) return "";
+      return miss.length === ids.length ? CATS[c].toLowerCase() : `some ${CATS[c].toLowerCase()} data`;
+    }).filter(Boolean);
+    return gone.length > 1 ? `${gone.slice(0, -1).join(", ")} and ${gone.at(-1)}` : gone[0] || "";
+  }
   function renderLegend() {
     const el = $("tract-legend");
     if (S.view === "off" || !S.ready) { el.innerHTML = ""; $("tract-note").textContent = ""; return; }
-    const d = S.view === "score" ? null : S.inputs[S.view];
-    const flip = d?.direction === "lower_worse";
-    const labs = S.view === "score" ? ["0–20", "20–40", "40–60", "60–80", "80–100"]
-      : [null, ...breaks].map((b, i) => (i === 0 ? `< ${fmt(breaks[0], d)}` : `${fmt(b, d)}+`));
-    const sw = SEQ5.map((c, i) => `<span><i style="background:${flip ? SEQ5[4 - i] : c}"></i>${labs[i]}</span>`).join("");
-    el.innerHTML = `<div class="tl-sw">${sw}</div><div class="tl-sw"><span><i class="i-hatch"></i>No data for ${S.year}${S.view === "score" ? "" : ""}</span><span><i class="i-empty"></i>No residents</span></div>`;
-    let note = "";
+    const y = S.year;
     if (S.view === "score") {
-      const a = countyAverages();
-      note = `Average across tracts in ${S.year}: ${Math.round(a.withGap)} with gaps scored at ${S.gap}` + (a.noGap != null ? `; ${Math.round(a.noGap)} counting only measured data.` : ".");
-    } else {
-      const has = d.years[String(S.year)];
-      note = (has ? "" : `No ${d.label.toLowerCase()} data for ${S.year}. Years with data: ${Object.keys(d.years).join(", ")}. `) +
-        `${d.unit}. ${d.direction === "lower_worse" ? "Lower is worse (darker). " : ""}Classes are quintiles across all years. ${d.notes?.[0] || ""}`;
+      const s = yearSummary(y);
+      el.innerHTML = `<div class="ci-legend"><div class="ci-ramp" style="background:${heatCss}"></div><div class="ci-axis"><span>0 · less burdened</span><span>100 · more burdened</span></div></div>
+        <div class="tl-sw"><span><i class="i-hatch"></i>No score: not enough data</span><span><i class="i-empty"></i>No residents</span></div>`;
+      $("tract-note").textContent = (s.scored
+        ? `${y}: ${s.scored} of ${s.n} neighborhoods have enough data for a score (typically ${pct(s.coverage)} of the weighted data). Average ${Math.round(s.mean)}.`
+        : `${y}: no neighborhood has enough data for a score (typically ${pct(s.coverage)} of the weighted data; ${pct(MIN_COVERAGE)} is needed).`) +
+        (s.missing.length ? ` Not published for ${y}: ${missingByCategory(s)}. Missing data is left out, never filled in.` : "") +
+        " Shading is smoothed for display; click a neighborhood for its exact numbers.";
+      return;
     }
-    $("tract-note").textContent = note;
+    const d = S.inputs[S.view], flip = d.direction === "lower_worse";
+    const labs = [null, ...breaks].map((b, i) => (i === 0 ? `< ${fmt(breaks[0], d)}` : `${fmt(b, d)}+`));
+    const sw = SEQ5.map((c, i) => `<span><i style="background:${flip ? SEQ5[4 - i] : c}"></i>${labs[i]}</span>`).join("");
+    el.innerHTML = `<p class="shade-now">Shading: <b>${esc(d.label)}</b></p><div class="tl-sw">${sw}</div><div class="tl-sw"><span><i class="i-hatch"></i>No data for ${y}</span><span><i class="i-empty"></i>No residents</span></div>`;
+    const has = d.years[String(y)];
+    $("tract-note").textContent = (has ? "" : `No ${d.label.toLowerCase()} data for ${y}. Years with data: ${Object.keys(d.years).join(", ")}. `) +
+      `${d.unit}. ${flip ? "Lower is worse (darker). " : ""}Classes are quintiles across all years. ${d.notes?.[0] || ""}`;
   }
 
-  function setYear(y, { linkRecord = true } = {}) {
-    S.year = Math.min(2026, Math.max(2019, y));
+  // A notice on the map itself when the cumulative layer has (almost) nothing to show for the year.
+  const MEASURED_AFTER = ["generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
+  const SHORT = { generation_proximity: "Plants and turbines nearby", legal_activity: "Legal activity nearby", monitor_gap: "Distance to air monitors", absenteeism: "School absenteeism" };
+  let noticeClosed = "";      // "year|view" the reader closed the notice for; it returns when either changes
+  function renderNotice() {
+    const box = $("gap-notice");
+    if (!box) return;
+    // With a ZIP open, its card explains the gap, so the map stays clear.
+    const zipOpen = typeof ZIP !== "undefined" && ZIP.current;
+    if (S.view !== "score" || !S.ready || zipOpen || noticeClosed === `${S.year}|${S.view}`) { box.hidden = true; return; }
+    const s = yearSummary(S.year);
+    if (s.scored >= s.n * 0.5) { box.hidden = true; return; }
+    const best = bestYear();
+    const measured = MEASURED_AFTER.filter(id => S.inputs[id]?.years[String(S.year)]);
+    const list = missingByCategory(s);
+    box.innerHTML = `<b>Not enough data for a cumulative score in ${S.year}.</b>
+      <span>${list ? `Not yet published for ${S.year}: ${esc(list)}.` : ""} Hatched areas are missing data; nothing is filled in.</span>
+      <span class="gn-actions">${best && best < S.year ? `<button class="btn" type="button" data-gn-year="${best}">See ${best}, the latest scores</button>` : ""}` +
+      measured.slice(0, 2).map(id => `<button class="btn" type="button" data-gn-view="${id}">${SHORT[id] || esc(S.inputs[id].label)}, ${S.year}</button>`).join("") + `</span>
+      <button class="gn-close" type="button" aria-label="Close this notice">×</button>`;
+    box.hidden = false;
+  }
+  document.addEventListener("click", e => {
+    if (e.target.closest("#gap-notice .gn-close")) { noticeClosed = `${S.year}|${S.view}`; $("gap-notice").hidden = true; return; }
+    const b = e.target.closest("#gap-notice [data-gn-year], #gap-notice [data-gn-view]");
+    if (!b) return;
+    if (b.dataset.gnView) setView(b.dataset.gnView);
+    else if (typeof setMonth === "function") setMonth(`${b.dataset.gnYear}-12`);
+  });
+
+  document.addEventListener("zip:change", renderNotice);
+
+  function setYear(y) {
+    const ny = Math.min(YEARS.at(-1), Math.max(YEARS[0], y));
+    if (ny === S.year && S.layer) return;
+    S.year = ny;
     syncControls(); draw(); refreshPoints();
-    // One main time control: the xAI record (turbine counts, decisions) follows to December of the tract year.
-    if (linkRecord && typeof XR_MONTHS !== "undefined") {
-      const target = S.year >= 2024 ? Math.min(XR_MONTHS.indexOf(`${S.year}-12`) < 0 ? XR_MONTHS.length - 1 : XR_MONTHS.indexOf(`${S.year}-12`), XR_MONTHS.indexOf("2026-11")) : 0;
-      xr.i = target; $("xr-range").value = target; renderXr();
-    }
     document.dispatchEvent(new CustomEvent("score:change"));
   }
   function setView(vw) { S.view = vw; syncControls(); draw(); document.dispatchEvent(new CustomEvent("score:change")); }
+  function setWeights(w) { Object.keys(CATS).forEach(c => { if (Number.isFinite(w[c])) S.weights[c] = Math.min(3, Math.max(0, w[c])); }); computeEff(); }
 
-  // ---------- point layers that follow the tract year ----------
+  // ---------- point layers that follow the year ----------
   const pts = { monitors: null, schools: null, substations: null };
+  const pending = {};
   const POLL = { pm25: "PM2.5", no2: "NO2", so2: "SO2", o3: "Ozone", hcho: "Formaldehyde" };
   function monitorHtml(p) {
     const y = String(S.year);
@@ -286,38 +520,40 @@ const SCORE = (() => {
     if (!recs.length) return "none";
     return recs.some(r => r.completeness === "complete") ? "ok" : "part";
   }
-  async function pointLayer(kind) {
-    if (pts[kind]) return pts[kind];
+  function pointLayer(kind) {
+    if (pts[kind]) return Promise.resolve(pts[kind]);
+    if (pending[kind]) return pending[kind];            // one load at a time, however fast the switch is flipped
     const file = { monitors: "data/air-monitors.geojson", schools: "data/schools.geojson", substations: "data/substations.geojson" }[kind];
-    const data = await load(file);
-    if (kind === "substations") {
-      pts[kind] = L.geoJSON(data, {
-        attribution: "Substations © OpenStreetMap contributors (ODbL)",
-        pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "sub-icon", html: "<span></span>", iconSize: [10, 10] }), title: f.properties.name || "Substation" }),
-        onEachFeature: (f, l) => l.bindPopup(`<div class="state-pop"><strong>${esc(f.properties.name || "Substation")}</strong>` +
-          [f.properties.operator && `Operator: ${esc(f.properties.operator)}`, f.properties.voltage && `Voltage: ${esc(f.properties.voltage)} V`, f.properties.start_date && `In service: ${esc(f.properties.start_date)}`,
-           "Present-day location from OpenStreetMap; not scored"].filter(Boolean).map(r => `<span>${r}</span>`).join("") +
-          `${prov({ tier: "community", source_name: `OpenStreetMap ${f.properties.osm}`, source_url: `https://www.openstreetmap.org/${f.properties.osm}` })}</div>`)
-      });
-    } else if (kind === "monitors") {
-      pts[kind] = L.geoJSON(data, {
-        attribution: "Monitors: U.S. EPA AirData",
-        pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "mon-icon", html: `<i class="mon mon--${monitorClass(f.properties)}"></i>`, iconSize: [14, 14] }), zIndexOffset: 300 }),
-        onEachFeature: (f, l) => l.bindPopup(() => monitorHtml(f.properties))
-      });
-    } else {
-      pts[kind] = L.geoJSON(data, {
-        attribution: "Schools: TN Dept. of Education; MS Dept. of Education; NCES",
-        pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "sch-icon", html: "<span></span>", iconSize: [9, 9] }) }),
-        onEachFeature: (f, l) => l.bindPopup(() => {
-          const p = f.properties, rates = p.chronic_absent_pct || {};
-          const rows = Object.entries(rates).map(([y, r]) => `<span>${y}: ${r == null ? "suppressed or not reported" : `${r}% chronically absent`}${p.county_mean?.[y] != null ? ` (county ${p.county_mean[y]}%)` : ""}</span>`).join("");
-          return `<div class="state-pop"><strong>${esc(p.name)}</strong><span>${esc(p.district || "")}, ${esc(p.state || "")}</span>${rows}` +
-            `<span>A weak stand-in for respiratory health: absence has many causes.</span></div>`;
-        })
-      });
-    }
-    return pts[kind];
+    return (pending[kind] = load(file).then(data => {
+      if (kind === "substations") {
+        pts[kind] = L.geoJSON(data, {
+          attribution: "Substations © OpenStreetMap contributors (ODbL)",
+          pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "sub-icon", html: "<span></span>", iconSize: [10, 10] }), title: f.properties.name || "Substation" }),
+          onEachFeature: (f, l) => l.bindPopup(`<div class="state-pop"><strong>${esc(f.properties.name || "Substation")}</strong>` +
+            [f.properties.operator && `Operator: ${esc(f.properties.operator)}`, f.properties.voltage && `Voltage: ${esc(f.properties.voltage)} V`, f.properties.start_date && `In service: ${esc(f.properties.start_date)}`,
+             "Present-day location from OpenStreetMap; not scored"].filter(Boolean).map(r => `<span>${r}</span>`).join("") +
+            `${prov({ tier: "community", source_name: `OpenStreetMap ${f.properties.osm}`, source_url: `https://www.openstreetmap.org/${f.properties.osm}` })}</div>`)
+        });
+      } else if (kind === "monitors") {
+        pts[kind] = L.geoJSON(data, {
+          attribution: "Monitors: U.S. EPA AirData",
+          pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "mon-icon", html: `<i class="mon mon--${monitorClass(f.properties)}"></i>`, iconSize: [14, 14] }), zIndexOffset: 300 }),
+          onEachFeature: (f, l) => l.bindPopup(() => monitorHtml(f.properties))
+        });
+      } else {
+        pts[kind] = L.geoJSON(data, {
+          attribution: "Schools: TN Dept. of Education; MS Dept. of Education; NCES",
+          pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "sch-icon", html: "<span></span>", iconSize: [9, 9] }) }),
+          onEachFeature: (f, l) => l.bindPopup(() => {
+            const p = f.properties, rates = p.chronic_absent_pct || {};
+            const rows = Object.entries(rates).map(([y, r]) => `<span>${y}: ${r == null ? "suppressed or not reported" : `${r}% chronically absent`}${p.county_mean?.[y] != null ? ` (county ${p.county_mean[y]}%)` : ""}</span>`).join("");
+            return `<div class="state-pop"><strong>${esc(p.name)}</strong><span>${esc(p.district || "")}, ${esc(p.state || "")}</span>${rows}` +
+              `<span>A weak stand-in for respiratory health: absence has many causes.</span></div>`;
+          })
+        });
+      }
+      return pts[kind];
+    }).finally(() => { delete pending[kind]; }));
   }
   function refreshPoints() {
     if (pts.monitors && map.hasLayer(pts.monitors)) pts.monitors.eachLayer(l => l.setIcon(L.divIcon({ className: "mon-icon", html: `<i class="mon mon--${monitorClass(l.feature.properties)}"></i>`, iconSize: [14, 14] })));
@@ -334,7 +570,11 @@ const SCORE = (() => {
     });
   });
 
-  init().catch(err => { console.warn("Tract layers unavailable:", err); $("tract-note").textContent = "Tract data could not be loaded."; });
+  init().catch(err => { console.warn("Tract layers unavailable:", err); $("tract-note").textContent = "Neighborhood data could not be loaded."; });
 
-  return { S, CATS, YEARS, monitorClass, INPUT_WEIGHT, tractScore, countyAverages, setYear, setView, draw, syncControls, inputScore, val, resident };
+  return {
+    S, CATS, DISPLAY, YEARS, BEFORE_YEAR, MIN_COVERAGE, DEFAULT_WEIGHTS, INPUT_WEIGHT,
+    tractScore, lastScoredYear, yearSummary, inputScore, val, resident, heatCss, heatRgb, yearsText,
+    setYear, setView, setWeights, draw, syncControls, monitorClass
+  };
 })();

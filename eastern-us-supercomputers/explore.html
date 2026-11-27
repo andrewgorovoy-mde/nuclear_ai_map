@@ -10,8 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="ui.css?v=2026-11-17b">
-<link rel="stylesheet" href="explore.css?v=2026-11-12a">
+<link rel="stylesheet" href="ui.css?v=2026-11-27a">
+<link rel="stylesheet" href="explore.css?v=2026-11-27c">
 </head>
 <body data-sheet="peek">
 <a class="skip-link" href="#panel">Skip to map controls</a>
@@ -29,6 +29,16 @@
   <header class="panel-head">
     <h1>Explore the map</h1>
     <p class="lede">Power, pollution, health and legal records around xAI's data centers in Memphis and Southaven. Allegations are labeled as allegations.</p>
+    <div class="zip-slot" id="zip-slot">
+      <form class="zip-search" id="zip-form" role="search" novalidate>
+        <label for="zip-input">See where you live: enter your ZIP code</label>
+        <div class="zip-row">
+          <input id="zip-input" name="zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" placeholder="e.g. 38109" aria-describedby="zip-msg">
+          <button class="btn btn-primary" type="submit">Show</button>
+        </div>
+        <p class="zip-msg" id="zip-msg" aria-live="polite">The lookup runs on this page; we don't send your ZIP to any service.</p>
+      </form>
+    </div>
     <div class="tool-actions">
       <button class="btn btn-primary" type="button" id="export-open">Save as PDF</button>
       <button class="btn" type="button" id="copy-link">Share this view</button>
@@ -42,141 +52,67 @@
   <div class="tabs" role="tablist" aria-label="Map tool sections">
     <button class="tab" type="button" role="tab" id="tab-layers" aria-controls="tp-layers" aria-selected="true">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/></svg><span>Layers</span></button>
-    <button class="tab" type="button" role="tab" id="tab-community" aria-controls="tp-community" aria-selected="false" tabindex="-1">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v11h14V9"/><path d="M10 20v-6h4v6"/></svg><span>Community</span></button>
-    <button class="tab" type="button" role="tab" id="tab-legal" aria-controls="tp-legal" aria-selected="false" tabindex="-1">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg><span>Legal</span></button>
+    <button class="tab" type="button" role="tab" id="tab-method" aria-controls="tp-method" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Method</span></button>
     <button class="tab" type="button" role="tab" id="tab-notes" aria-controls="tp-notes" aria-selected="false" tabindex="-1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg><span>Notes</span></button>
     <button class="tab" type="button" role="tab" id="tab-sources" aria-controls="tp-sources" aria-selected="false" tabindex="-1">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01"/></svg><span>Sources</span></button>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M9 8h6M9 12h6"/></svg><span>Sources</span></button>
   </div>
 
   <div class="panel-body" id="panel-body">
 
-  <!-- ============ LAYERS ============ -->
+  <!-- ============ YOUR AREA (after a ZIP search; shown above every tab) ============ -->
+  <section class="zip-card" id="zip-card" aria-label="Your area" tabindex="-1" hidden></section>
+
+  <!-- ============ LAYERS: everything on the map, in the score's order ============ -->
   <section class="tp" role="tabpanel" id="tp-layers" aria-labelledby="tab-layers" tabindex="-1">
     <div class="howto" id="howto" hidden>
       <h2>How to use this map</h2>
       <ol>
-        <li>Turn layers on and off with the switches below.</li>
-        <li>Move the <b>Power grid year</b> at the bottom of the map to go back in time.</li>
+        <li>Enter your <b>ZIP code</b> above to see how far you live from the xAI sites and what is known about your area.</li>
+        <li>Move the <b>timeline</b> at the bottom of the map, from 2019 to 2026, to compare before and after xAI arrived.</li>
+        <li>Hatched areas have <b>missing data</b>. Nothing is filled in or guessed.</li>
         <li>Tap anything on the map to see what it is and where it comes from.</li>
         <li>Use <b>Save as PDF</b> or <b>Share this view</b> to keep what you see.</li>
       </ol>
       <button class="btn" type="button" id="howto-close">Got it</button>
     </div>
 
-    <details class="more" id="g-infra" open>
-      <summary>Power and data centers<span class="on-count" hidden></span></summary>
-      <div class="layer-group" id="xai-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-xai" checked><span class="lt-text">Turbines and xAI sites <span class="hint">Colossus 1 &amp; 2, Southaven</span></span></label>
-        <ul class="subgrid">
-          <li><span class="key key-dc"></span>Data center</li>
-          <li><svg class="shape" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 1.5 L19 18 H1 Z" style="fill:var(--g-gas);stroke:var(--colossus);stroke-width:2.5px"/></svg>Off-grid gas turbines</li>
-          <li class="wide"><span class="key key-xlink"></span>Turbines → data center they power (schematic, not the cable route)</li>
-        </ul>
-        <p class="src">NAACP complaint, MDEQ, Mississippi Free Press · see each site</p>
+    <!-- Neighborhood shading: one measure at a time colors the census tracts -->
+    <div class="card shade-card" id="g-shade">
+      <p class="shade-title">Neighborhood shading <span>· <b id="tract-year-out">2026</b>, from the timeline</span></p>
+      <div class="shades" role="radiogroup" aria-label="Shade neighborhoods by">
+        <label class="shade-row"><input type="radio" name="tract-view" value="score" checked><span class="lt-text">Cumulative impact <span class="hint">Health, air, noise and more, combined</span></span></label>
+        <label class="shade-row"><input type="radio" name="tract-view" value="off"><span class="lt-text">None</span></label>
       </div>
-      <div class="layer-group" id="plants-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-plants" checked><span class="lt-text">Generation sites <span class="hint">Power plants, sized by capacity</span></span></label>
-        <ul class="subgrid types" id="plant-types"></ul>
-        <p class="src">EIA-860 generators, 2025 · Official · shown for the power grid year at the bottom</p>
-      </div>
-      <div class="layer-group" id="lines-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-lines" checked><span class="lt-text">Powerlines <span class="hint">Transmission, 69 kV and up</span></span></label>
-        <ul class="subgrid">
-          <li><span class="key key-v key-v500"></span>500 kV</li>
-          <li><span class="key key-v key-v230"></span>230 kV</li>
-          <li><span class="key key-v key-v161"></span>100–161 kV</li>
-          <li><span class="key key-v key-vlow"></span>69 kV and below</li>
-          <li><span class="key key-v key-vna"></span>Not listed</li>
-          <li class="wide"><span class="key key-v key-est"></span>Faded on the timeline: year estimated</li>
-        </ul>
-        <p class="src">HIFLD · Official · build years: OpenStreetMap, others estimated. Local distribution lines are not public.</p>
-      </div>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-substations"><span class="lt-text">Substations <span class="hint">Memphis area, today</span></span></label>
-        <p class="src">OpenStreetMap contributors (ODbL) · present-day; most have no build date, so not scored</p>
-      </div>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-tva" checked><span class="lt-text">TVA power service area <span class="hint">Outside the boundary is faded</span></span></label>
-        <ul class="subgrid"><li class="wide"><span class="key key-tva"></span>Service-area boundary</li></ul>
-        <p class="src">TVA_Power_Service_Area · Official · Dec 2016</p>
-      </div>
-    </details>
-
-    <details class="more" id="g-authority">
-      <summary>Authority<span class="on-count" hidden></span></summary>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-juris"><span class="lt-text">Who has authority <span class="hint">City, county and state lines</span></span></label>
-        <p class="src">Census TIGERweb · Official</p>
-      </div>
-    </details>
-
-    <details class="more" id="g-env">
-      <summary>Other context<span class="on-count" hidden></span></summary>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-ash"><span class="lt-text">Coal ash sites <span class="hint">Kingston, Allen</span></span></label>
-        <p class="src">EPA (Kingston), Mississippi Free Press (Allen)</p>
-        <label class="layer-toggle"><input type="checkbox" id="toggle-wells"><span class="lt-text">Memphis aquifer wells <span class="hint">USGS monitoring wells</span></span></label>
-        <p class="src">USGS National Water Information System · Official</p>
-        <label class="layer-toggle"><input type="checkbox" id="toggle-sat"><span class="lt-text">Satellite patches around generation <span class="hint">Photos around plants and xAI sites</span></span></label>
-        <p class="src">Esri World Imagery · around power plants and xAI sites</p>
-      </div>
-    </details>
-  </section>
-
-  <!-- ============ COMMUNITY ============ -->
-  <section class="tp" role="tabpanel" id="tp-community" aria-labelledby="tab-community" tabindex="-1" hidden>
-    <p class="tp-intro">Neighborhood data for Shelby County, TN and DeSoto County, MS, one census tract at a time. Pick a year, then pick what to color the neighborhoods by.</p>
-    <div class="card">
-      <div class="ty">
-        <label for="tract-year">Neighborhood data year <output id="tract-year-out">2024</output></label>
-        <input type="range" id="tract-year" min="2019" max="2026" step="1" value="2024">
-        <div class="ty-axis"><span>2019</span><span>Colossus 1 · 2024</span><span>2026</span></div>
-      </div>
-      <label class="field">Color neighborhoods by
-        <select id="tract-view"><option value="score">Injustice score</option></select>
-      </label>
       <div id="tract-legend" class="tract-legend"></div>
       <p class="sub-note" id="tract-note"></p>
-      <p class="src">Moving this year also moves the date in the Legal tab to December of that year. The power grid year at the bottom of the map is separate.</p>
+      <p class="shade-more">Shade by one measure instead: choose it in a group below. <button class="linklike" type="button" data-tab="tab-method">Change the weighting →</button></p>
     </div>
 
-    <details class="more" id="g-score" open>
-      <summary>Injustice score<span class="on-count" hidden></span></summary>
-      <p class="sub-note">One number per census tract and year: health, income, noise, air, nearby infrastructure and legal activity, ranked against every tract in every year from 2019 to 2026. Race, authority and testimonies are not part of it. A screening index from public data, not a finding.</p>
-      <div id="score-weights-wrap">
-        <p class="layer-head">Adjust the weights</p>
-        <div id="score-weights"></div>
-        <p class="src">Missing data is never filled in; it scores as the value above. Method: <a href="docs/injustice-score-method.md" target="_blank" rel="noopener">how the score is built</a></p>
-      </div>
-    </details>
-
-    <details class="more" id="g-health" open>
+    <details class="more" id="g-health">
       <summary>Health<span class="on-count" hidden></span></summary>
       <div class="layer-group">
-        <div class="views" data-views="asthma,cancer,copd,asthma_er,absenteeism"></div>
-        <p class="src">CDC PLACES (asthma, cancer, COPD; to 2023) · CDC Tracking Network (asthma ER visits, Shelby, 2015–19) · school chronic absenteeism (TN, MS; weak stand-in)</p>
-        <label class="layer-toggle"><input type="checkbox" id="toggle-schools"><span class="lt-text">Schools <span class="hint">Chronic absenteeism by year</span></span></label>
-        <p class="src">TN Dept. of Education; Mississippi Report Card · locations: NCES</p>
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="health"></div>
+        <p class="layer-head">On the map</p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-schools"><span class="lt-text">Schools <span class="hint">Chronic absenteeism at each school, by year</span></span></label>
+        <p class="src">Sources: <button class="src-chip" type="button" data-src="places">CDC PLACES</button><button class="src-chip" type="button" data-src="asthma_er">CDC Tracking Network</button><button class="src-chip" type="button" data-src="absenteeism">School data</button></p>
       </div>
     </details>
 
-    <details class="more" id="g-air" open>
+    <details class="more" id="g-air">
       <summary>Air pollution<span class="on-count" hidden></span></summary>
       <div class="layer-group">
-        <div class="views" data-views="pm25_model,o3_model,monitor_gap"></div>
-        <p class="src">Modeled estimates end in 2022 (CDC/EPA); later years are shown as no data. Monitor gap: distance to the nearest working regulatory monitor.</p>
-        <label class="layer-toggle"><input type="checkbox" id="toggle-monitors"><span class="lt-text">Regulatory monitors near Memphis <span class="hint">For the neighborhood data year</span></span></label>
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="air"></div>
+        <p class="layer-head">On the map</p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-monitors"><span class="lt-text">Regulatory monitors near Memphis <span class="hint">For the timeline year</span></span></label>
         <div class="sub-legend" id="monitors-legend" hidden>
           <span><i class="mon mon--ok"></i>Complete year</span><span><i class="mon mon--part"></i>Incomplete year</span><span><i class="mon mon--none"></i>Not measuring that year</span>
         </div>
-        <p class="src">EPA AirData annual summaries · Official</p>
-      </div>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-air"><span class="lt-text">Air-quality readings, TVA area <span class="hint">2025</span></span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-air"><span class="lt-text">Air-quality readings, TVA area <span class="hint">2025 only</span></span></label>
         <div id="air-opts" hidden>
           <select class="sub-select" id="air-var" aria-label="Air pollutant">
             <option value="pm">PM2.5, annual mean (µg/m³)</option>
@@ -188,35 +124,70 @@
             <span><span class="key key-aq over" style="display:inline-block;vertical-align:-2px;margin-right:5px"></span>▲ Above standard</span>
           </div>
         </div>
-        <p class="src">EPA AirData 2025 · Official · one year, indicative only</p>
+        <p class="src">Sources: <button class="src-chip" type="button" data-src="pm25_model">EPA air models</button><button class="src-chip" type="button" data-src="monitor_gap">EPA AirData</button></p>
       </div>
     </details>
 
     <details class="more" id="g-noise">
       <summary>Noise<span class="on-count" hidden></span></summary>
       <div class="layer-group">
-        <div class="views" data-views="noise"></div>
-        <p class="src">BTS transportation noise, 2020 (road, rail, air). Cannot show turbine or industrial noise.</p>
-      </div>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-noise"><span class="lt-text">Noise map tiles <span class="hint">Road, rail, air · BTS 2022</span></span></label>
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="noise"></div>
+        <p class="layer-head">On the map</p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-noise"><span class="lt-text">Noise map <span class="hint">Road, rail and air traffic only · no turbines</span></span></label>
         <div class="sub-legend" id="noise-legend" hidden>
           <span><i style="background:#ffc107"></i>45</span><span><i style="background:#ff8000"></i>50</span><span><i style="background:#ff0000"></i>55</span>
           <span><i style="background:#ff3399"></i>60</span><span><i style="background:#a300cc"></i>70</span><span><i style="background:#5200cc"></i>80</span>
           <span><i style="background:#0000ff"></i>90+ dBA, 24-hour average</span>
-          <span class="wide">Modeled traffic noise. It does not include turbines or other industrial noise, and BTS says it is for trends, not for judging a location.</span>
         </div>
+        <p class="src">Source: <button class="src-chip" type="button" data-src="noise">U.S. DOT noise map</button></p>
+      </div>
+    </details>
+
+    <details class="more" id="g-infra">
+      <summary>Power plants and turbines<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="infrastructure"></div>
+        <p class="layer-head">On the map</p>
+        <div id="xai-group">
+          <label class="layer-toggle"><input type="checkbox" id="toggle-xai" checked><span class="lt-text">xAI sites and turbines <span class="hint">Colossus 1 &amp; 2, Southaven</span></span></label>
+          <ul class="subgrid">
+            <li><span class="key key-dc"></span>Data center</li>
+            <li><svg class="shape" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 1.5 L19 18 H1 Z" style="fill:var(--g-gas);stroke:var(--colossus);stroke-width:2.5px"/></svg>Off-grid gas turbines</li>
+            <li class="wide"><span class="key key-xlink"></span>Turbines → data center they power (schematic)</li>
+          </ul>
+        </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-counts" checked><span class="lt-text">Turbine counts <span class="hint">Latest on record at the timeline date</span></span></label>
+        <p class="xr-readout" id="xr-readout"></p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-c3"><span class="lt-text">Colossus 3 <span class="hint">Planned site, as alleged in a lawsuit</span></span></label>
+        <div id="plants-group">
+          <label class="layer-toggle"><input type="checkbox" id="toggle-plants" checked><span class="lt-text">Power plants <span class="hint">Sized by capacity · EIA data end in 2025</span></span></label>
+          <ul class="subgrid types" id="plant-types"></ul>
+        </div>
+        <div id="lines-group">
+          <label class="layer-toggle"><input type="checkbox" id="toggle-lines" checked><span class="lt-text">Powerlines <span class="hint">69 kV and up · today's network</span></span></label>
+          <ul class="subgrid">
+            <li><span class="key key-v key-v500"></span>500 kV</li>
+            <li><span class="key key-v key-v230"></span>230 kV</li>
+            <li><span class="key key-v key-v161"></span>100–161 kV</li>
+            <li><span class="key key-v key-vlow"></span>69 kV and below</li>
+            <li><span class="key key-v key-vna"></span>Not listed</li>
+          </ul>
+        </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-substations"><span class="lt-text">Substations <span class="hint">Memphis area, today</span></span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-tva" checked><span class="lt-text">TVA service area <span class="hint">Outside it is faded</span></span></label>
+        <p class="src">Sources: <button class="src-chip" type="button" data-src="mdeq">MDEQ order</button><button class="src-chip" type="button" data-src="naacp">NAACP complaint</button><button class="src-chip" type="button" data-src="turbines">Turbine record</button><button class="src-chip" type="button" data-src="eia">EIA-860</button><button class="src-chip" type="button" data-src="hifld">HIFLD</button><button class="src-chip" type="button" data-src="osm">OpenStreetMap</button><button class="src-chip" type="button" data-src="tva">TVA</button></p>
       </div>
     </details>
 
     <details class="more" id="g-income">
-      <summary>Income<span class="on-count" hidden></span></summary>
+      <summary>Income and poverty<span class="on-count" hidden></span></summary>
       <div class="layer-group">
-        <div class="views" data-views="income,poverty"></div>
-        <p class="src">Census ACS 5-year · income in 2024 dollars · margins of error in tract details</p>
-      </div>
-      <div class="layer-group">
-        <label class="field">Counties across the TVA area, ACS 2020–2024
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="income"></div>
+        <p class="layer-head">On the map</p>
+        <label class="field">Counties across the TVA area
           <select id="county-var">
             <option value="">Off</option>
             <option value="dens">Population density</option>
@@ -225,57 +196,83 @@
           </select>
         </label>
         <div class="seq-legend" id="county-legend" hidden></div>
-        <p class="src">Census ACS 2020–2024, 5-year · Official · quintiles</p>
-      </div>
-      <div class="layer-group" id="bg-group">
-        <label class="field">Block groups near the xAI sites, ACS 2020–2024
-          <select id="bg-var">
-            <option value="">Off</option>
-            <option value="black_pct">Black residents (non-Hispanic), %</option>
-            <option value="inc">Median household income</option>
-            <option value="pov_pct">Poverty rate</option>
-          </select>
-        </label>
-        <div class="seq-legend" id="bg-legend" hidden></div>
-        <p class="sub-note" id="bg-note" hidden>Estimates with margins of error (click a block group). Homes near the Southaven plant were reported changing hands in Oct 2026, so these 2020–2024 figures may not describe who lives there now.</p>
+        <div id="bg-group">
+          <label class="field">Block groups near the xAI sites
+            <select id="bg-var">
+              <option value="">Off</option>
+              <option value="black_pct">Black residents (non-Hispanic), %</option>
+              <option value="inc">Median household income</option>
+              <option value="pov_pct">Poverty rate</option>
+            </select>
+          </label>
+          <div class="seq-legend" id="bg-legend" hidden></div>
+          <p class="sub-note" id="bg-note" hidden>Estimates with margins of error (click a block group). Homes near the Southaven plant were reported changing hands in Oct 2026, so these 2020–2024 figures may not describe who lives there now.</p>
+        </div>
+        <p class="src">Source: <button class="src-chip" type="button" data-src="income">Census ACS</button></p>
       </div>
     </details>
 
-    <details class="more" id="g-race">
-      <summary>Race<span class="on-count" hidden></span></summary>
-      <div class="layer-group">
-        <div class="views" data-views="black_pct"></div>
-        <p class="src">Census ACS 5-year · shown for context, never scored</p>
-      </div>
-    </details>
-  </section>
-
-  <!-- ============ LEGAL ============ -->
-  <section class="tp" role="tabpanel" id="tp-legal" aria-labelledby="tab-legal" tabindex="-1" hidden>
-    <h2 class="tp-title">Permits &amp; legal decisions, 2024–2027</h2>
-    <p class="tp-intro">Counts, permits, filings and rulings around Colossus 1, Colossus 2 and the Southaven turbines, each tagged with what kind of claim it is. Allegations are not findings.</p>
-    <div class="card" id="xai-record">
-      <div class="xr-time">
-        <label class="ctl-label" for="xr-range">Date in the legal record</label>
-        <span class="xr-date" id="xr-date"></span>
-        <input type="range" id="xr-range" min="0" max="0" step="1" value="0" aria-label="Date in the legal record">
-      </div>
-      <p class="xr-readout" id="xr-readout"></p>
-      <div class="layer-group">
-        <label class="layer-toggle"><input type="checkbox" id="toggle-counts" checked><span class="lt-text">Turbine counts <span class="hint">At the date above</span></span></label>
-        <p class="src">MDEQ Agreed Order, NAACP complaint, SELC · each count tagged</p>
-        <label class="layer-toggle"><input type="checkbox" id="toggle-c3"><span class="lt-text">Colossus 3 <span class="hint">Planned, per the complaint</span></span></label>
-        <p class="src">NAACP complaint · Alleged · geocoded address</p>
-        <label class="layer-toggle"><input type="checkbox" id="toggle-decisions" checked><span class="lt-text">Decisions <span class="hint">Votes, permits, filings, rulings</span></span></label>
+    <details class="more" id="g-legal">
+      <summary>Legal activity<span class="on-count" hidden></span></summary>
+      <div class="layer-group" id="xai-record">
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="legal"></div>
+        <p class="layer-head">On the map <span class="xr-through">· through <b class="xr-date" id="xr-date"></b></span></p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-decisions" checked><span class="lt-text">Permits and legal decisions <span class="hint">Votes, permits, filings, rulings · allegations are not findings</span></span></label>
         <ul class="subgrid xr-juris" id="xr-juris"></ul>
         <ul class="subgrid lg-key">
           <li><span class="lgi lgi--inj">!</span>Injunction motion or ruling</li>
           <li><span class="lgi lgi--case">§</span>Lawsuit, filing, ruling, notice, appeal</li>
           <li><span class="lgi lgi--permit">P</span>Permit, application, hearing, order, vote</li>
         </ul>
-        <ol class="xr-list" id="xr-list"></ol>
+        <details class="sub-more" id="xr-list-wrap">
+          <summary>List every decision on record</summary>
+          <ol class="xr-list" id="xr-list"></ol>
+        </details>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-juris"><span class="lt-text">Who has authority <span class="hint">City and county lines</span></span></label>
+        <p class="src">Sources: <button class="src-chip" type="button" data-src="legal_activity">Decisions record</button><button class="src-chip" type="button" data-src="tiger">Census boundaries</button></p>
       </div>
+    </details>
+
+    <details class="more" id="g-race">
+      <summary>Race · not scored<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <p class="layer-head">Shade neighborhoods by</p>
+        <div class="shades" data-cat="context"></div>
+        <p class="sub-note">Shown for context, never part of the score.</p>
+        <p class="src">Source: <button class="src-chip" type="button" data-src="income">Census ACS</button></p>
+      </div>
+    </details>
+
+    <details class="more" id="g-land">
+      <summary>Land and water<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <label class="layer-toggle"><input type="checkbox" id="toggle-ash"><span class="lt-text">Coal ash sites <span class="hint">Kingston, Allen</span></span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-wells"><span class="lt-text">Memphis aquifer wells <span class="hint">USGS water-level wells</span></span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-sat"><span class="lt-text">Satellite patches <span class="hint">Around power plants and xAI sites</span></span></label>
+        <p class="src">Sources: <button class="src-chip" type="button" data-src="kingston">EPA</button><button class="src-chip" type="button" data-src="allen">Mississippi Free Press</button><button class="src-chip" type="button" data-src="usgs">USGS</button><button class="src-chip" type="button" data-src="imagery">Esri imagery</button></p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============ METHOD: how the cumulative impact score is weighted ============ -->
+  <section class="tp" role="tabpanel" id="tp-method" aria-labelledby="tab-method" tabindex="-1" hidden>
+    <h2 class="tp-title">How the cumulative impact score works</h2>
+    <p class="tp-intro">One score per neighborhood and year, from 0 to 100. Health counts most, because everyone has a right to a healthy environment. Move a slider and the map updates.</p>
+    <div class="card">
+      <h3 class="card-h">Weighting</h3>
+      <div id="score-weights"></div>
     </div>
+    <div class="card">
+      <h3 class="card-h">No assumptions</h3>
+      <p class="sub-note">Missing data is left out, never filled in. A neighborhood gets a score only when at least half of the weighted data exists for that year; otherwise it is hatched on the map.</p>
+      <div id="method-coverage" class="m-cov"></div>
+    </div>
+    <div class="card">
+      <h3 class="card-h">What goes into each part</h3>
+      <div id="method-inputs"></div>
+    </div>
+    <p class="src m-foot">Not in the score: race, who has authority, testimonies. A screening index from public data, not a finding. <a href="docs/injustice-score-method.md" target="_blank" rel="noopener">Full method ↗</a></p>
   </section>
 
   <!-- ============ NOTES ============ -->
@@ -293,14 +290,18 @@
     </section>
   </section>
 
-  <!-- ============ SOURCES ============ -->
+  <!-- ============ SOURCES: what each source is and why it is here ============ -->
   <section class="tp" role="tabpanel" id="tp-sources" aria-labelledby="tab-sources" tabindex="-1" hidden>
-    <h2 class="tp-title">About this data</h2>
-    <div class="card" id="about-data">
-      <p class="sub-note">Every source behind the map, with its tier: official (agency or court), community, self-reported, secondary (news, reference) or derived (estimated or modeled). Items marked "excerpt" were checked only from a search excerpt; open the source before quoting.</p>
-      <ol class="about-list" id="about-list"></ol>
-      <p class="sub-note"><a href="data/decisions.json" download>Decisions (JSON)</a> · <a href="data/turbines.json" download>Turbine counts (JSON)</a> · <a href="data/sources.json" download>Sources (JSON)</a>. Each row carries its status, source link and a "verified on" date.</p>
+    <h2 class="tp-title">Sources</h2>
+    <div class="sg-key" aria-label="Kinds of source">
+      <span class="kind kind--official">Official</span><span>agency, regulator or court</span>
+      <span class="kind kind--secondary">Secondary</span><span>news or reference</span>
+      <span class="kind kind--community">Community</span><span>residents or volunteers</span>
+      <span class="kind kind--derived">Derived</span><span>estimated or modeled here</span>
     </div>
+    <p class="sg-claims">In map details, a second label says what kind of claim it is: <b>Alleged</b> (in a court filing, not proven), <b>Permitted</b>, <b>Ruled</b>, <b>Reported</b>, <b>Estimated</b>. <b>Excerpt</b> means checked only from a search excerpt.</p>
+    <div id="source-guide"></div>
+    <p class="src sg-dl">Download: <a href="data/decisions.json" download>Decisions</a> · <a href="data/turbines.json" download>Turbine counts</a> · <a href="data/sources.json" download>Research source table</a> (JSON)</p>
   </section>
 
   </div>
@@ -310,17 +311,21 @@
 
 <div class="rec-banner" id="rec-banner" hidden>Click the map to place your record · <b>Esc</b> to cancel</div>
 
-<section class="timeline" id="timeline" aria-label="Power grid year">
+<div class="gap-notice" id="gap-notice" role="status" hidden></div>
+<div class="gap-notice old-link" id="old-link" role="status" hidden></div>
+<div class="zip-float" id="zip-float"></div>
+
+<section class="timeline" id="timeline" aria-label="Timeline, 2019 to 2026">
+  <div class="tl-grip" id="tl-grip" role="separator" aria-orientation="horizontal" aria-label="Timeline height: drag, or use the arrow keys" tabindex="0" aria-valuemin="0" aria-valuemax="160" title="Drag to resize · double-click to fold"></div>
   <div class="tl-head">
     <button class="tl-play" type="button" id="tl-play" aria-label="Play the timeline"></button>
-    <span class="tl-yearbox"><span class="tl-kicker">Power grid year</span><span class="tl-year" id="tl-year">2025</span></span>
-    <span class="tl-stats" id="tl-stats">Loading…</span>
+    <span class="tl-yearbox"><span class="tl-kicker">Map date</span><span class="tl-year" id="tl-year"></span></span>
+    <span class="tl-stats" id="tl-stats"></span>
     <button class="btn tl-exit" type="button" id="tl-exit" hidden>Back to today</button>
   </div>
   <div class="tl-track" id="tl-track">
-    <svg class="tl-chart" id="tl-chart" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <span class="tl-max" id="tl-max"></span>
-    <input type="range" id="tl-range" min="1910" max="2025" step="1" value="2025" aria-label="Power grid year">
+    <div class="tl-band" id="tl-band" aria-hidden="true"></div>
+    <input type="range" id="tl-range" min="0" max="95" step="1" value="95" aria-label="Map date">
     <div class="tl-axis" id="tl-axis"></div>
   </div>
   <details class="tl-about" id="tl-about">
@@ -422,6 +427,8 @@
 
   const TVA_BOUNDS = L.latLngBounds([32.3, -90.4], [37.6, -81.6]);
   const XAI_BOUNDS = L.latLngBounds([34.94, -90.22], [35.10, -89.98]);
+  // Shelby County, TN and DeSoto County, MS: where the neighborhood data are. The map opens here.
+  const AREA_BOUNDS = L.latLngBounds([34.76, -90.31], [35.41, -89.64]);
   const markers = {};
 
   const panel = document.querySelector(".panel");
@@ -447,14 +454,14 @@
     .setView([36, -79], 5);
   L.control.zoom({ position: "bottomright" }).addTo(map);
 
-  // Keep the TVA area framed until the visitor moves the map themselves.
-  let autoFit = true;
-  const fitSeaboard = () => { if (map.getSize().x > 0) map.fitBounds(TVA_BOUNDS, { ...fitOpts(), animate: false }); };
+  // Keep the home view framed until the visitor moves the map themselves.
+  let autoFit = true, homeBounds = AREA_BOUNDS;
+  const fitHome = () => { if (map.getSize().x > 0) map.fitBounds(homeBounds, { ...fitOpts(), animate: false }); };
   ["pointerdown", "wheel", "touchstart"].forEach(t =>
     map.getContainer().addEventListener(t, () => { autoFit = false; }, { passive: true }));
-  map.on("resize", () => { if (autoFit) fitSeaboard(); });
+  map.on("resize", () => { if (autoFit) fitHome(); });
   new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
-  fitSeaboard();
+  fitHome();
 
   // Esri gray canvas: base below the state shading, labels above it.
   map.createPane("labels");
@@ -477,7 +484,7 @@
   };
   readPalette();
   // Bump when any data file changes, so browsers never pair new code with a cached old file.
-  const DATA_VERSION = "2026-11-11";
+  const DATA_VERSION = "2026-11-27";
   const dataUrl = name => `${name}?v=${DATA_VERSION}`;
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 
@@ -572,38 +579,39 @@
     ].filter(Boolean).map(r => `<span>${r}</span>`).join("");
     return `<div class="state-pop"><strong>${title}</strong>${rows}</div>`;
   }
-  // Timeline state. Off = today's map; on = the network and fleet as they stood in TL.year.
-  const TL = { start: 1910, end: 2025, year: 2025, on: false, timer: null };
+  // ---------- One timeline for the whole map: Jan 2019 – Dec 2026, before and after xAI arrived ----------
+  // It sets the neighborhood data year, the xAI record (counts and decisions through the end of the month),
+  // the power plants in service (EIA data end in 2025) and which xAI sites are shown.
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const T = { months: [], i: 0, today: 0, timer: null, plantLatest: 2025 };
+  for (let y = 2019; y <= 2026; y++) for (let m = 1; m <= 12; m++) T.months.push(`${y}-${String(m).padStart(2, "0")}`);
+  {
+    const d = new Date(), key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    T.today = key < T.months[0] ? 0 : key > T.months.at(-1) ? T.months.length - 1 : T.months.indexOf(key);
+    T.i = T.today;
+  }
+  const tMonth = () => T.months[T.i];
+  const tYear = () => +tMonth().slice(0, 4);
+  const gridYear = () => Math.min(tYear(), T.plantLatest);
+  const monthLabel = key => { const [y, m] = key.split("-"); return `${MON[+m - 1]} ${y}`; };
+  // When each xAI site starts to appear (docs/injustice-score-method.md: Colossus 1 mid-2024; Southaven turbines about Aug 2025).
+  const MARKS = [
+    { month: "2024-07", label: "Colossus 1", note: "mid-2024" },
+    { month: "2025-08", label: "Southaven turbines", note: "Aug 2025" }
+  ];
 
-  // Today's network (HIFLD), every line with an in-service year: recorded in OpenStreetMap, or estimated from
-  // network dependencies (a line enters service once both of its ends exist; see the note under the timeline).
-  let linesLayer = null, lineShare = null;
-  const lineItems = [];
+  // Today's network (HIFLD). It is drawn the same at every date: most in-service years are estimates
+  // (only about a quarter of line-miles have a recorded year), and only ~120 lines date from 2019 or later.
+  let linesLayer = null;
   const toggleLines = document.getElementById("toggle-lines");
   const linesGroup = document.getElementById("lines-group");
-  const lineKm = geom => {
-    const parts = geom.type === "LineString" ? [geom.coordinates] : geom.coordinates;
-    let km = 0;
-    parts.forEach(c => c.slice(1).forEach(([x2, y2], i) => {
-      const [x1, y1] = c[i];
-      km += Math.hypot((x2 - x1) * 111.32 * Math.cos((y1 + y2) * Math.PI / 360), (y2 - y1) * 110.57);
-    }));
-    return km;
-  };
   const YEAR_SOURCE = [
     "Year recorded in OpenStreetMap",
     "Estimated: both ends were in service by then",
     "Estimated: branches off a substation in service by then, timed to nearby recorded lines",
     "Estimated: median of nearby recorded lines"
   ];
-  // Lines built in the last few years of the selected year are drawn heavier, so growth stands out while playing.
-  const isFresh = y => TL.year - y < 3;
-  // Today: voltage colors as before. Timeline: estimated years faded, fresh lines heavier.
-  function netStyle(p, hover) {
-    const base = lineStyle(p.c, hover);
-    if (!TL.on) return base;
-    return { ...base, weight: base.weight + (isFresh(p.y) ? 1.6 : 0), opacity: p.m ? 0.5 : 1 };
-  }
+  const netStyle = (p, hover) => lineStyle(p.c, hover);
   function netPopup(p) {
     const when = p.m ? `In service: about ${p.y}` : `In service: ${p.y}${p.ya ? " (approximate)" : ""}`;
     return linePopup(p).slice(0, -"</div>".length) + `<span>${when}</span><span>${YEAR_SOURCE[p.m]}</span>${prov(p.m ? DATASET.linesEst : DATASET.lines)}</div>`;
@@ -611,7 +619,6 @@
   fetch(dataUrl("tva-lines-timeline.geojson"))
     .then(r => r.json())
     .then(data => {
-      lineShare = data.properties.share_by_method;
       linesLayer = L.geoJSON(data, {
         renderer: canvas,
         style: f => netStyle(f.properties, false),
@@ -627,31 +634,11 @@
           });
         }
       });
-      linesLayer.eachLayer(l => lineItems.push({ layer: l, p: l.feature.properties, km: lineKm(l.feature.geometry), shown: true, fresh: null }));
       if (toggleLines.checked) linesLayer.addTo(map);
-      syncLines(true);
       restack();
-      renderNote();
-      renderStats();
     })
     .catch(err => console.warn("Transmission lines unavailable:", err));
 
-  // Show the lines in service in TL.year (all of them when the timeline is off).
-  function syncLines(restyle) {
-    if (!linesLayer) return;
-    lineItems.forEach(it => {
-      const want = !TL.on || it.p.y <= TL.year;
-      if (want !== it.shown) {
-        want ? linesLayer.addLayer(it.layer) : linesLayer.removeLayer(it.layer);
-        it.shown = want;
-      }
-      const fresh = TL.on && want && isFresh(it.p.y);
-      if (want && (restyle || fresh !== it.fresh)) {
-        it.layer.setStyle(netStyle(it.p, false));
-        it.fresh = fresh;
-      }
-    });
-  }
   // One shared canvas: states stay at the back.
   function restack() {
     if (countiesLayer && map.hasLayer(countiesLayer)) countiesLayer.bringToBack();
@@ -695,14 +682,14 @@
   };
 
   function plantPopup(pl) {
-    const p = pl.p, mix = plantMix(p.g, TL.year);
+    const gy = gridYear(), p = pl.p, mix = plantMix(p.g, gy);
     const now = mix.map((mw, i) => mw && `${PLANT_TYPES[TYPE_KEYS[i]].label} ${fmtMW(mw)}`).filter(Boolean).join(", ");
     const firstYear = Math.min(...p.g.map(g => g[0]));
-    const retired = p.g.filter(g => g[1] && g[1] <= TL.year);
+    const retired = p.g.filter(g => g[1] && g[1] <= gy);
     const rows = [
-      `In ${TL.year}: ${now || "not yet online"}`,
+      `In ${gy}${gy < tYear() ? " (latest EIA data)" : ""}: ${now || "not yet online"}`,
       `First unit online: ${firstYear}`,
-      retired.length && `Units retired by ${TL.year}: ${retired.length} (last in ${Math.max(...retired.map(g => g[1]))})`,
+      retired.length && `Units retired by ${gy}: ${retired.length} (last in ${Math.max(...retired.map(g => g[1]))})`,
       `Operator: ${esc(p.u)}`,
       esc(p.loc),
       p.out && "TVA-owned, just outside the service area",
@@ -716,11 +703,10 @@
   const togglePlants = document.getElementById("toggle-plants");
   const plantsGroup = document.getElementById("plants-group");
   const plants = [];
-  let capacitySeries = null;
   fetch(dataUrl("tva-plants-timeline.geojson"))
     .then(r => r.json())
     .then(data => {
-      TL.end = data.properties.latest;
+      T.plantLatest = data.properties.latest;
       data.features.forEach(f => {
         const pl = { p: f.properties, t: null, size: 0, mw: 0 };
         pl.marker = L.marker([f.geometry.coordinates[1], f.geometry.coordinates[0]], { title: "", alt: f.properties.n })
@@ -740,8 +726,8 @@
         box.checked ? plantsLayer.addLayer(g) : plantsLayer.removeLayer(g);
       }));
       if (togglePlants.checked) plantsLayer.addTo(map);
-      buildChart();
-      setYear(TL.end);
+      updatePlants();
+      renderStats();
       syncSat();
     })
     .catch(err => console.warn("Power plants unavailable:", err));
@@ -755,8 +741,9 @@
   function updatePlants() {
     const stats = Object.fromEntries(TYPE_KEYS.map(t => [t, { n: 0, mw: 0 }]));
     yearTotals = { mw: 0, n: 0 };
+    const gy = gridYear();
     plants.forEach(pl => {
-      const mix = plantMix(pl.p.g, TL.year);
+      const mix = plantMix(pl.p.g, gy);
       const total = mix.reduce((a, b) => a + b, 0);
       if (!total) {
         if (pl.t) plantGroups[pl.t].removeLayer(pl.marker);
@@ -791,137 +778,165 @@
     });
   }
 
-  // ---------- Timeline bar ----------
+  // ---------- Timeline bar: one date for the whole map ----------
   const playBtn = document.getElementById("tl-play");
   const rangeEl = document.getElementById("tl-range");
   const yearEl = document.getElementById("tl-year");
   const statsEl = document.getElementById("tl-stats");
   const exitBtn = document.getElementById("tl-exit");
-  const chartEl = document.getElementById("tl-chart");
+  const bandEl = document.getElementById("tl-band");
   const PLAY_ICON = '<svg viewBox="0 0 12 12"><path d="M2 1 L11 6 L2 11 Z"/></svg>';
   const PAUSE_ICON = '<svg viewBox="0 0 12 12"><path d="M2 1 H5 V11 H2 Z M7 1 H10 V11 H7 Z"/></svg>';
   playBtn.innerHTML = PLAY_ICON;
-  // The data note stays open on wider screens; on phones it folds to save map space.
-  document.getElementById("tl-about").open = false;   // long method note: opened on request
-  // Bottom-up stack: oldest fleet first, so the chart reads as layers added over time.
-  const STACK = ["hydro", "coal", "nuclear", "gas", "solar", "other"];
-
-  function buildChart() {
-    const years = TL.end - TL.start;
-    capacitySeries = [];
-    for (let y = TL.start; y <= TL.end; y++) {
-      const mix = [0, 0, 0, 0, 0, 0];
-      plants.forEach(pl => plantMix(pl.p.g, y).forEach((mw, i) => { mix[i] += mw; }));
-      capacitySeries.push(mix);
-    }
-    const max = Math.max(...capacitySeries.map(m => m.reduce((a, b) => a + b, 0)));
-    const top = Math.ceil(max / 10000) * 10000;
-    const lower = capacitySeries.map(() => 0);
-    const yPx = v => (100 - (v / top) * 100).toFixed(2);
-    const paths = STACK.map(t => {
-      const ti = TYPE_KEYS.indexOf(t);
-      const upper = capacitySeries.map((m, i) => lower[i] + m[ti]);
-      const d = "M" + upper.map((v, i) => `${i} ${yPx(v)}`).join(" L") + " L" +
-        lower.map((v, i) => `${i} ${yPx(v)}`).reverse().join(" L") + " Z";
-      upper.forEach((v, i) => { lower[i] = v; });
-      return `<path class="t-${t}" d="${d}"><title>${PLANT_TYPES[t].label}</title></path>`;
-    }).join("");
-    chartEl.setAttribute("viewBox", `0 0 ${years} 100`);
-    chartEl.innerHTML = paths + `<line class="tl-cursor" id="tl-cursor" x1="0" x2="0" y1="0" y2="100"/>`;
-    document.getElementById("tl-max").textContent = `Capacity online by fuel · 0–${top / 1000} GW`;
-    rangeEl.min = TL.start;
-    rangeEl.max = TL.end;
-    const ticks = chartEl.getBoundingClientRect().width < 420 ? [TL.start, 1950, 1990, TL.end] : [TL.start, 1930, 1950, 1970, 1990, 2010, TL.end];
-    document.getElementById("tl-axis").innerHTML = ticks
-      .map(y => `<span style="left:${((y - TL.start) / years * 100).toFixed(2)}%">${y}</span>`).join("");
+  document.getElementById("tl-about").open = false;   // method note: opened on request
+  rangeEl.max = T.months.length - 1;
+  // Position of a month on the band, as a share of its width (the band is inset to match the slider's thumb travel).
+  const at = i => `${(i / (T.months.length - 1) * 100).toFixed(3)}%`;
+  let bandEvents = [];      // decision dates, filled in when the xAI record loads
+  function buildBand() {
+    const c1 = T.months.indexOf(MARKS[0].month);
+    const years = [...new Set(T.months.map(m => +m.slice(0, 4)))];
+    // Neighborhood scores: which years have enough data (from score.js, once it is ready).
+    const cov = typeof SCORE !== "undefined" && SCORE.S.ready
+      ? years.map(y => {
+          const s = SCORE.yearSummary(y), i0 = T.months.indexOf(`${y}-01`), i1 = T.months.indexOf(`${y}-12`);
+          const ok = s.scored >= s.n * 0.5;
+          return `<span class="tl-cov-y ${ok ? "ok" : "gap"}" style="left:${at(Math.max(0, i0 - 0.5))};right:calc(100% - ${at(Math.min(T.months.length - 1, i1 + 0.5))})" title="${y}: ${ok ? `${s.scored} of ${s.n} neighborhoods scored` : "not enough data for neighborhood scores"}"></span>`;
+        }).join("")
+      : "";
+    bandEl.innerHTML =
+      `<div class="tl-phase tl-phase--before" style="left:0;right:calc(100% - ${at(c1)})"><span>Before xAI</span></div>` +
+      `<div class="tl-phase tl-phase--after" style="left:${at(c1)};right:0"></div>` +
+      MARKS.map(m => `<div class="tl-mark" style="left:${at(T.months.indexOf(m.month))}" title="${m.label}, ${m.note}"><span>${m.label}</span></div>`).join("") +
+      bandEvents.map(e => `<i class="tl-tick" style="left:${at(e.i)}"></i>`).join("") +
+      `<div class="tl-today" style="left:${at(T.today)}"><span>Today</span></div>` +
+      (cov ? `<div class="tl-cov">${cov}</div>` : "") +
+      `<div class="tl-cursor" id="tl-cursor"></div>`;
+    document.getElementById("tl-cursor").style.left = at(T.i);
+    // Year labels sit in the middle of their year.
+    document.getElementById("tl-axis").innerHTML = years
+      .map(y => `<span style="left:${at(T.months.indexOf(`${y}-06`) + 0.5)}">${y}</span>`).join("");
   }
+  buildBand();
+  document.addEventListener("score:ready", buildBand);
+  document.addEventListener("score:change", () => { if (!T.timer) buildBand(); });
 
-
+  function phaseText() {
+    const m = tMonth(), after = MARKS.filter(k => m >= k.month);
+    if (!after.length) return "Before xAI. Colossus 1 arrives in mid-2024.";
+    return `After ${after.map(k => `${k.label} (${k.note})`).join(" and ")}.`;
+  }
   function renderStats() {
-    const lineMi = Math.round(lineItems.reduce((a, it) => a + (it.p.y <= TL.year ? it.km : 0), 0) * 0.621371);
-    const plantsText = `<b>${fmtMW(yearTotals.mw)}</b> online at ${yearTotals.n} plants`;
-    statsEl.innerHTML = TL.on
-      ? `${plantsText} · <b>${lineMi.toLocaleString("en-US")} mi</b> of transmission lines`
-      : `Today: ${plantsText}. Press play or drag to go back in time.`;
+    const bits = [`<b>${phaseText()}</b>`];
+    if (T.i > T.today) bits.push("Future: only scheduled dates.");
+    else if (T.i === T.today) bits.push("Press play or drag to compare with before.");
+    statsEl.innerHTML = bits.join(" ");
   }
-  function renderNote() {
-    const share = lineShare;
-    const pct = v => `${Math.round(v * 100)}%`;
-    document.getElementById("tl-note").textContent =
-      "Plants: EIA-860 generators; retirements are recorded only since 1995. " +
-      (share ? `Lines: today's network (HIFLD). In-service years are recorded for ${pct(share["0"])} of line-miles (OpenStreetMap). ` +
-        "The rest are estimated from dependencies: a line enters service once both of its ends exist (substations reached by recorded lines or power plants), " +
-        "branch lines follow the era of nearby recorded lines, and no estimate predates the usual first year for its voltage. Estimated lines are drawn faded." : "");
-  }
+  document.getElementById("tl-note").textContent =
+    "One timeline for the whole map, January 2019 to December 2026: before and after xAI arrived. " +
+    "Neighborhood data follow the calendar year of the date shown. Turbine counts and legal decisions are shown through the end of the month. " +
+    `Power plants: EIA-860 generators in service that year; the data end in ${T.plantLatest}. ` +
+    "Transmission lines: today's network at every date, because most build years are estimates. " +
+    "The strip along the bottom shows which years have enough data for neighborhood scores (hatched: not enough).";
 
-  function applyMode() {
-    syncLines(true);
-    restack();
-    exitBtn.hidden = !TL.on;
-    renderStats();
-  }
-  function setMode(on) {
-    if (TL.on === on) return;
-    TL.on = on;
-    applyMode();
-    // First time into the timeline from the default view: frame the TVA area, where the change happens.
-    if (on && autoFit) {
-      autoFit = false;
-      map.flyToBounds(TVA_BOUNDS, { ...fitOpts(), duration: 1.2 });
-    }
-  }
-  function setYear(y) {
-    TL.year = Math.max(TL.start, Math.min(TL.end, y));
-    rangeEl.value = TL.year;
-    yearEl.textContent = TL.year;
-    document.getElementById("tl-cursor")?.setAttribute("x1", TL.year - TL.start);
-    document.getElementById("tl-cursor")?.setAttribute("x2", TL.year - TL.start);
+  // Set the map's date: a month index or "YYYY-MM". Everything that depends on time follows.
+  function setMonth(x) {
+    const i = typeof x === "string" ? T.months.indexOf(x) : x;
+    if (!Number.isInteger(i) || i < 0) return;
+    T.i = Math.min(T.months.length - 1, i);
+    rangeEl.value = T.i;
+    rangeEl.setAttribute("aria-valuetext", monthLabel(tMonth()));
+    yearEl.textContent = monthLabel(tMonth());
+    const cur = document.getElementById("tl-cursor");
+    if (cur) cur.style.left = at(T.i);
+    exitBtn.hidden = T.i === T.today;
     updatePlants();
-    syncLines(false);
     syncXai();
     scheduleSatRedraw();
+    renderXr();
     renderStats();
+    if (typeof SCORE !== "undefined") SCORE.setYear(tYear());
+    document.dispatchEvent(new CustomEvent("time:change"));
   }
 
   // Scrubbing is throttled to one update per frame.
-  let pendingYear = null;
-  function scrubTo(y) {
+  let pendingMonth = null;
+  function scrubTo(i) {
     stopPlaying();
-    setMode(true);
-    if (pendingYear === null) requestAnimationFrame(() => { setYear(pendingYear); pendingYear = null; });
-    pendingYear = y;
+    if (pendingMonth === null) requestAnimationFrame(() => { setMonth(pendingMonth); pendingMonth = null; });
+    pendingMonth = Math.max(0, Math.min(T.months.length - 1, i));
   }
   rangeEl.addEventListener("input", () => scrubTo(+rangeEl.value));
-  const yearAt = e => {
-    const r = chartEl.getBoundingClientRect();
-    return Math.round(TL.start + (e.clientX - r.left) / r.width * (TL.end - TL.start));
+  const monthAt = e => {
+    const r = bandEl.getBoundingClientRect();
+    return Math.round((e.clientX - r.left) / r.width * (T.months.length - 1));
   };
-  chartEl.addEventListener("pointerdown", e => {
-    chartEl.setPointerCapture(e.pointerId);
-    scrubTo(yearAt(e));
+  bandEl.addEventListener("pointerdown", e => {
+    bandEl.setPointerCapture(e.pointerId);
+    scrubTo(monthAt(e));
   });
-  chartEl.addEventListener("pointermove", e => { if (e.buttons) scrubTo(yearAt(e)); });
+  bandEl.addEventListener("pointermove", e => { if (e.buttons) scrubTo(monthAt(e)); });
 
   function stopPlaying() {
-    if (!TL.timer) return;
-    clearInterval(TL.timer);
-    TL.timer = null;
+    if (!T.timer) return;
+    clearInterval(T.timer);
+    T.timer = null;
     playBtn.innerHTML = PLAY_ICON;
     playBtn.setAttribute("aria-label", "Play the timeline");
+    buildBand();
   }
+  // Play runs month by month from wherever the date is to today (from Jan 2019 if already there).
   playBtn.addEventListener("click", () => {
-    if (TL.timer) return stopPlaying();
-    setMode(true);
-    if (TL.year >= TL.end) setYear(TL.start);
+    if (T.timer) return stopPlaying();
+    if (T.i >= T.today) setMonth(0);
     playBtn.innerHTML = PAUSE_ICON;
     playBtn.setAttribute("aria-label", "Pause the timeline");
-    TL.timer = setInterval(() => (TL.year >= TL.end ? stopPlaying() : setYear(TL.year + 1)), 140);
+    T.timer = setInterval(() => (T.i >= T.today ? stopPlaying() : setMonth(T.i + 1)), 220);
   });
   exitBtn.addEventListener("click", () => {
     stopPlaying();
-    setMode(false);
-    setYear(TL.end);
+    setMonth(T.today);
   });
+
+  // Adjustable height: drag the grip on the top edge (or arrow keys on it). Drag it all the way down, press Home,
+  // or double-click to fold the timeline to one row: play, date and slider. The height is remembered in this browser.
+  const grip = document.getElementById("tl-grip");
+  const BAND = { min: 24, max: 160, def: 58, fold: 12, short: 50 };
+  let bandH = BAND.def;
+  try { const v = localStorage.getItem("map-tool-tl-band"); if (v !== null && Number.isFinite(+v)) bandH = +v; } catch (e) { /* storage blocked */ }
+  function setBand(h, save = true) {
+    bandH = h < BAND.fold ? 0 : Math.max(BAND.min, Math.min(BAND.max, Math.round(h)));
+    timelineEl.style.setProperty("--tl-band-h", `${bandH}px`);
+    timelineEl.classList.toggle("tl-folded", bandH === 0);
+    timelineEl.classList.toggle("tl-short", bandH > 0 && bandH < BAND.short);
+    grip.setAttribute("aria-valuenow", String(bandH));
+    grip.setAttribute("aria-valuetext", bandH ? `${bandH} pixels tall` : "folded to one row");
+    if (save) try { localStorage.setItem("map-tool-tl-band", String(bandH)); } catch (e) { /* storage blocked */ }
+  }
+  setBand(bandH, false);
+  grip.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("dragging");
+    const y0 = e.clientY, h0 = bandH;
+    const move = ev => setBand(h0 + (y0 - ev.clientY), false);
+    const up = () => {
+      ["pointermove", "pointerup", "pointercancel"].forEach((t, k) => grip.removeEventListener(t, k ? up : move));
+      grip.classList.remove("dragging");
+      setBand(bandH);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("keydown", e => {
+    const step = { ArrowUp: 16, ArrowDown: -16, PageUp: 48, PageDown: -48 }[e.key];
+    if (step) { e.preventDefault(); setBand(bandH + step); }
+    else if (e.key === "Home") { e.preventDefault(); setBand(0); }
+    else if (e.key === "End") { e.preventDefault(); setBand(BAND.max); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setBand(bandH ? 0 : BAND.def); }
+  });
+  grip.addEventListener("dblclick", () => setBand(bandH ? 0 : BAND.def));
 
   // Keep map controls clear of the timeline bar.
   new ResizeObserver(() => {
@@ -936,7 +951,7 @@
   ].map(([url, name]) => `<a href="${url}" target="_blank" rel="noopener">${name} ↗</a>`).join(" · ");
   const XAI_SITES = [
     {
-      id: "southaven", start: 2025, lat: 34.98203, lng: -90.04071, label: "xAI turbines", dir: "bottom",
+      id: "southaven", start: "2025-08", lat: 34.98203, lng: -90.04071, label: "xAI turbines", dir: "bottom",
       popup: `
         <div class="pop pop--colossus">
           <h2>xAI gas turbines</h2>
@@ -959,7 +974,7 @@
         </div>`
     },
     {
-      id: "colossus2", start: 2025, lat: 34.99798, lng: -90.03487, label: "Colossus 2", dir: "right", dc: true,
+      id: "colossus2", start: "2025-01", lat: 34.99798, lng: -90.03487, label: "Colossus 2", dir: "right", dc: true,
       popup: `
         <div class="pop pop--colossus">
           <h2>Colossus 2</h2>
@@ -990,11 +1005,11 @@
   function syncXai() {
     const on = xaiToggle.checked;
     xaiItems.forEach(({ site, marker }) => {
-      const want = on && (!TL.on || TL.year >= site.start);
+      const want = on && tMonth() >= site.start;
       want ? xaiLayer.addLayer(marker) : xaiLayer.removeLayer(marker);
     });
-    on && (!TL.on || TL.year >= 2025) ? xaiLayer.addLayer(xaiLink) : xaiLayer.removeLayer(xaiLink);
-    if (markers.colossus) on && (!TL.on || TL.year >= 2024) ? xaiLayer.addLayer(markers.colossus) : xaiLayer.removeLayer(markers.colossus);
+    on && XAI_SITES.every(s => tMonth() >= s.start) ? xaiLayer.addLayer(xaiLink) : xaiLayer.removeLayer(xaiLink);
+    if (markers.colossus) on && tMonth() >= MARKS[0].month ? xaiLayer.addLayer(markers.colossus) : xaiLayer.removeLayer(markers.colossus);
   }
   syncXai();
   xaiToggle.addEventListener("change", syncXai);
@@ -1237,11 +1252,11 @@
   function patchSites() {
     const out = [];
     plants.forEach(pl => {
-      const mw = plantMix(pl.p.g, TL.on ? TL.year : TL.end).reduce((a, b) => a + b, 0);
+      const mw = plantMix(pl.p.g, gridYear()).reduce((a, b) => a + b, 0);
       if (mw) out.push({ ll: pl.marker.getLatLng(), km: 1.8 + Math.sqrt(mw) * 0.17, seed: hashStr(pl.p.n) });
     });
-    const fixed = [[35.05991, -90.15632, "colossus"]];
-    XAI_SITES.forEach(x => { if (!TL.on || TL.year >= x.start) fixed.push([x.lat, x.lng, x.id]); });
+    const fixed = tMonth() >= MARKS[0].month ? [[35.05991, -90.15632, "colossus"]] : [];
+    XAI_SITES.forEach(x => { if (tMonth() >= x.start) fixed.push([x.lat, x.lng, x.id]); });
     fixed.forEach(([lat, lng, id]) => out.push({ ll: L.latLng(lat, lng), km: 2.2, seed: hashStr(id) }));
     return out;
   }
@@ -1300,7 +1315,7 @@
   function scheduleSatRedraw() {
     if (!map.hasLayer(satLayer)) return;
     clearTimeout(satTimer);
-    satTimer = setTimeout(() => satLayer.redraw(), TL.timer ? 700 : 250);
+    satTimer = setTimeout(() => satLayer.redraw(), T.timer ? 700 : 250);
   }
   const syncSat = () => (satToggle.checked ? satLayer.addTo(map) : map.removeLayer(satLayer));
   satToggle.addEventListener("change", syncSat);
@@ -1420,25 +1435,20 @@
   });
   renderRecords();
 
-  // ---------- The xAI record: turbine counts and decisions on a month-by-month slider (Jun 2024 – Jul 2027) ----------
-  // Separate from the grid timeline above, which runs on EIA's annual data and ends in 2025.
+  // ---------- The xAI record: turbine counts and decisions through the end of the timeline's month ----------
   const XR_SITES = {
     colossus1: { ll: [35.05991, -90.15632], name: "Colossus 1, Memphis" },
     southaven: { ll: [34.98203, -90.04071], name: "Southaven turbines" },
     colossus2: { ll: [34.99798, -90.03487], name: "Colossus 2, Whitehaven" }
   };
   const XR_JURIS = { tva: "TVA", ms: "Mississippi", tn: "Tennessee / Shelby County", federal: "Federal (EPA, DOJ, court)" };
-  const XR_MONTHS = [];
-  for (let y = 2024, m = 6; y < 2027 || m <= 7; m === 12 ? (y++, m = 1) : m++) XR_MONTHS.push(`${y}-${String(m).padStart(2, "0")}`);
-  const xr = { i: XR_MONTHS.indexOf("2026-11"), counts: [], milestones: [], events: [], juris: new Set(Object.keys(XR_JURIS)) };
-  const xrRange = document.getElementById("xr-range"), xrDate = document.getElementById("xr-date"), xrReadout = document.getElementById("xr-readout");
+  const xr = { counts: [], milestones: [], events: [], juris: new Set(Object.keys(XR_JURIS)) };
+  const xrDate = document.getElementById("xr-date"), xrReadout = document.getElementById("xr-readout");
   const xrList = document.getElementById("xr-list");
   const toggleCounts = document.getElementById("toggle-counts"), toggleDecisions = document.getElementById("toggle-decisions");
-  xrRange.max = XR_MONTHS.length - 1;
-  xrRange.value = xr.i;
-  const xrEnd = () => `${XR_MONTHS[xr.i]}-31`;
+  const xrEnd = () => `${tMonth()}-31`;
   const dateKey = d => (d.length === 4 ? `${d}-12-31` : d.length === 7 ? `${d}-28` : d);
-  const xrLabel = () => { const [y, m] = XR_MONTHS[xr.i].split("-"); return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m - 1]} ${y}`; };
+  const xrLabel = () => monthLabel(tMonth());
   const countsLayer = L.layerGroup().addTo(map), decisionsLayer = L.layerGroup().addTo(map);
   const countRow = c => `<li><b>${c.count}</b> · ${esc(c.label)}${prov({ ...c, as_of: c.date })}</li>`;
   // Latest count of each kind at a site, as of the slider date. Inventory = units added by a snapshot date.
@@ -1469,11 +1479,11 @@
   }
   function renderReadout() {
     const s = countsAt("southaven"), c = countsAt("colossus1");
-    const line = (name, r) => r ? `${name}: <b>${r.count}</b> <span>${esc(STATUS_LABEL[r.status])} · ${esc(fmtDate(r.date))}</span>` : "";
-    const next = xr.milestones.find(m => m.date > xrEnd());
+    const line = (name, r) => r ? `${name}: <b>${r.count}</b> <span>${esc(STATUS_LABEL[r.status] || r.status)} · ${esc(fmtDate(r.date))}</span>` : "";
+    const next = xr.milestones.find(m => dateKey(m.date) > xrEnd());
     xrReadout.innerHTML = [
       line("Southaven mobile turbines (inventory)", s.inventory),
-      xrEnd() >= "2026-08-18" && s.inventory && "<span>Units added to date. Retirements began Aug 18, 2026; how many are still running is not yet transcribed from the order.</span>",
+      xrEnd() >= dateKey(xr.milestones[0]?.date || "9999") && s.inventory && `<span>Units added to date. Retirements began ${esc(fmtDate(xr.milestones[0].date))}; how many are still running is not yet transcribed from the order.</span>`,
       s.permit && line("Southaven permanent turbines permitted", s.permit),
       c.upto.length && line(c.upto.at(-1).kind === "permit" ? "Colossus 1 turbines permitted" : "Colossus 1 turbines on site", c.upto.at(-1)),
       next && `<span>Next: ${esc(fmtDate(next.date))}, ${esc(next.label)}</span>`
@@ -1528,7 +1538,6 @@
     renderReadout();
     renderDecisions();
   }
-  xrRange.addEventListener("input", () => { xr.i = +xrRange.value; renderXr(); });
   toggleCounts.addEventListener("change", renderCounts);
   toggleDecisions.addEventListener("change", () => {
     document.getElementById("xr-juris").hidden = !toggleDecisions.checked;
@@ -1539,10 +1548,13 @@
       xr.counts = t.counts.slice().sort((a, b) => dateKey(a.date).localeCompare(dateKey(b.date)));
       xr.milestones = t.properties.milestones;
       xr.events = d.events.slice().sort((a, b) => dateKey(a.date).localeCompare(dateKey(b.date)));
+      bandEvents = xr.events.map(e => ({ i: T.months.indexOf(e.date.slice(0, 7)) })).filter(e => e.i >= 0);
+      buildBand();
       renderXr();
     })
     .catch(err => console.warn("xAI record unavailable:", err));
-  renderXr();
+  // Open on today's date. Everything the timeline drives is declared by now.
+  setMonth(T.today);
 
   // Colossus 3: planned site described in the NAACP complaint (alleged), geocoded from its address.
   const c3Toggle = document.getElementById("toggle-c3");
@@ -1689,13 +1701,8 @@
     }).catch(err => { console.warn("USGS wells unavailable:", err); wellsToggle.checked = false; });
   });
 
-  // ---------- About this data: every source, from the research package's source table ----------
-  fetch(dataUrl("data/sources.json")).then(r => r.json()).then(d => {
-    document.getElementById("about-list").innerHTML = d.sources.map(s => `<li><span class="ab-id">${esc(s.id)} · ${esc(s.layer)} · ${esc(s.tier)} · on the map: ${esc(s.on_map)}</span>
-      <b>${esc(s.dataset)}</b><span>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.publisher)} ↗</a>` : esc(s.publisher)}</span>
-      ${s.map_note ? `<span>${esc(s.map_note)}</span>` : ""}${s.issue ? `<span>Caveat: ${esc(s.issue)}</span>` : ""}</li>`).join("");
-  }).catch(err => console.warn("Source list unavailable:", err));
-  if (phone.matches) document.querySelectorAll("#xai-record, #about-data, #g-community, #g-env").forEach(d => { d.open = false; });
+  // The Sources tab is built by sources-guide.js.
+  
 
   function syncPopupPadding() {
     const p = panelPadding();
@@ -1712,6 +1719,7 @@
   });
   document.getElementById("reset").addEventListener("click", () => {
     autoFit = true;
+    homeBounds = TVA_BOUNDS;
     map.closePopup();
     map.flyToBounds(TVA_BOUNDS, { ...fitOpts(), duration: 1.2 });
   });
@@ -1720,8 +1728,10 @@
   notesToggle.addEventListener("change", () => (notesToggle.checked ? recLayer.addTo(map) : map.removeLayer(recLayer)));
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="score.js?v=2026-11-11b"></script>
-<script src="map-tool.js?v=2026-11-12a"></script>
-<script src="panel-ui.js?v=2026-11-12a"></script>
+<script src="score.js?v=2026-11-27b"></script>
+<script src="zip-search.js?v=2026-11-27b"></script>
+<script src="sources-guide.js?v=2026-11-27a"></script>
+<script src="map-tool.js?v=2026-11-27b"></script>
+<script src="panel-ui.js?v=2026-11-27b"></script>
 </body>
 </html>

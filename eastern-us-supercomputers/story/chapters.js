@@ -30,7 +30,7 @@ export const EXPLAINER = {
     { title: "Hover", sub: "Move the cursor over the map to open cells of satellite imagery onto the ground.", chips: ["Hover", "Satellite cells", "❝ Testimony"] },
     { title: "Marks", sub: "Two kinds of marks: hard lines for things that were recorded, soft glows for zones of impact.", chips: ["Ink line = recorded geometry", "Glow = zone of impact", "Dashed = approximate"] },
     { title: "Layers", sub: "Every chapter is tagged by what it is about, from physical systems to the people around them.", chips: ["Infrastructure", "People", "Environment & land use", "Land, water & sacred places", "Decisions", "Community"] },
-    { title: "Tools", sub: "At the end, the full map is yours to explore.", chips: ["Filter", "Zoom", "Replay 1910–2025", "Click for sources"] }
+    { title: "Tools", sub: "At the end, the full map is yours to explore.", chips: ["Filter", "Zoom", "Before & after, 2019–2026", "Click for sources"] }
   ]
 };
 

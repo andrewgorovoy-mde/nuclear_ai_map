@@ -33,6 +33,9 @@
 
 html { font-size: 100%; -webkit-text-size-adjust: 100%; }
 
+/* The hidden attribute always wins over a component's own display rule. */
+[hidden] { display: none !important; }
+
 /* ---------- screen-reader-only text ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
