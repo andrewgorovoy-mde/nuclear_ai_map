@@ -1112,7 +1112,15 @@ body.exporting .map-key { display: none; }
 .mk-body { max-height: min(38vh, 340px); overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 10px; border-top: 1px solid var(--rule); }
 .mk-layer { padding: 8px 0 2px; }
 .mk-layer + .mk-layer { border-top: 1px solid var(--rule); }
-.mk-layer h4 { margin: 0 0 4px; font: 700 0.8125rem var(--sans); }
+.mk-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
+.mk-layer h4 { margin: 0; font: 700 0.8125rem var(--sans); }
+.mk-off {
+  flex: none; min-height: 28px; padding: 0 10px; font: 600 0.75rem var(--sans); color: var(--ink-2);
+  background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--r-pill); cursor: pointer;
+}
+.mk-off:hover { color: var(--ink); border-color: var(--rule-strong); }
+.mk-off:focus-visible, .mk-more:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.mk-more { display: block; margin: 8px 0 0; padding: 4px 0; font: 600 0.8125rem var(--sans); color: var(--accent); background: none; border: 0; cursor: pointer; text-align: left; }
 .mk-layer h4 small { font: 400 0.75rem var(--mono); color: var(--muted); }
 .mk-layer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .mk-layer li { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--ink-2); }

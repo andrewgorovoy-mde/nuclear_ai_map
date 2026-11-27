@@ -738,12 +738,34 @@
   function renderKey() {
     const on = active();
     keyBtn.querySelector("span").textContent = on.length ? `Map key · ${on.length} on` : "Map key";
-    keyBody.innerHTML = on.length ? on.map(l => {
+    keyBody.innerHTML = (on.length ? on.map(l => {
       // Neighborhood shading: the color ramp and swatches only (its long note stays in the panel).
       const items = l.id === "tract" ? `<li class="mk-wide"><div class="tract-legend">${$("tract-legend").innerHTML}</div></li>` : l.legend();
-      return `<div class="mk-layer"><h4>${esc(labelOf(l))}${l.when ? ` <small>${esc(l.when())}</small>` : ""}</h4><ul>${items}</ul></div>`;
-    }).join("") : `<p class="mk-empty">Nothing is switched on. Turn layers on in the Layers tab.</p>`;
+      const name = labelOf(l);
+      return `<div class="mk-layer"><div class="mk-row"><h4>${esc(name)}${l.when ? ` <small>${esc(l.when())}</small>` : ""}</h4>` +
+        `<button class="mk-off" type="button" data-off="${esc(l.id)}" aria-label="Turn off ${esc(name)}">Turn off</button></div><ul>${items}</ul></div>`;
+    }).join("") : `<p class="mk-empty">Nothing is switched on.</p>`) +
+      `<button class="mk-more" type="button" data-layers>Turn layers on or off →</button>`;
   }
+  // Turning a layer off from the key does exactly what its own control in the panel does, so the share link,
+  // the "n on" badges and the PDF all follow.
+  function turnOff(id) {
+    const fire = el => el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (TOGGLES.includes(id)) { const box = $(`toggle-${id}`); if (box?.checked) { box.checked = false; fire(box); } }
+    else if (id === "tract") SCORE.setView("off");
+    else if (id === "county" || id === "bg") { const sel = $(`${id}-var`); if (sel.value) { sel.value = ""; fire(sel); } }
+    else if (id === "zip") ZIP.clear();
+    renderKey();
+    keyBtn.focus();                                  // the button that was pressed is gone; keep focus in the key
+  }
+  keyBody.addEventListener("click", e => {
+    const off = e.target.closest("[data-off]");
+    if (off) return turnOff(off.dataset.off);
+    if (e.target.closest("[data-layers]")) {
+      if (window.panelUI?.show) window.panelUI.show("tab-layers");
+      else $("tab-layers")?.click();
+    }
+  });
   let keyTimer = 0;
   const refreshKey = () => { clearTimeout(keyTimer); keyTimer = setTimeout(renderKey, 60); };
   document.querySelector(".panel").addEventListener("change", refreshKey);
