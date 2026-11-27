@@ -20,7 +20,7 @@ const ZIP = (() => {
   ];
   // Inputs measured both before and after xAI arrived: these carry the "after" story while the
   // health and air models wait for publication.
-  const AFTER_INPUTS = ["generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
+  const AFTER_INPUTS = ["no2_satellite", "generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
   const HINT = msg.textContent;
   let zips = null, loading = null, current = null, outline = null;
 
@@ -122,11 +122,12 @@ const ZIP = (() => {
     const before = SCORE.BEFORE_YEAR, after = y > before ? y : +T.months[T.today].slice(0, 4);
     const gs = inTr.map(([g]) => g);
     const rows = AFTER_INPUTS.filter(id => SCORE.S.inputs[id]).map(id =>
-      `<tr><th>${esc(SCORE.S.inputs[id].label)}${id === "generation_proximity" ? " *" : ""}</th>${cell(id, before, gs)}${cell(id, after, gs)}</tr>`).join("");
+      `<tr><th>${esc(SCORE.S.inputs[id].label)}${id === "generation_proximity" ? " *" : id === "no2_satellite" ? " †" : ""}</th>${cell(id, before, gs)}${cell(id, after, gs)}</tr>`).join("");
     out.push(`<h3>Before and after xAI</h3>
       <table class="zc-table"><thead><tr><th>In this ZIP's neighborhoods</th><th>${before}<span>before</span></th><th>${after}<span>after</span></th></tr></thead><tbody>${rows}</tbody></table>
       <p class="zc-note">Rank 0–100, where 100 is the most burdened neighborhood-year in the two counties; a range covers the neighborhoods in this ZIP. These inputs exist both before and after xAI arrived.</p>
-      <p class="zc-note">* Not a direct count. Power plants after 2025 use EIA's 2025 data (the latest), and xAI turbines use the latest record at each site, with a permit counted as its permitted units.</p>`);
+      <p class="zc-note">* Not a direct count. Power plants after 2025 use EIA's 2025 data (the latest), and xAI turbines use the latest record at each site, with a permit counted as its permitted units.</p>
+      ${SCORE.S.inputs.no2_satellite ? `<p class="zc-note">† Measured from space over the whole column of air, not at ground level, and it cannot tell sources apart: near Southaven, TVA's gas plant sits close to xAI's turbines.${after === 2026 ? " 2026 covers January to September only and runs lower than a full year." : ""}</p>` : ""}`);
 
     // Legal record about nearby sites
     const evs = xr.events.filter(e => e.site && near.includes(e.site) && dateKey(e.date) <= xrEnd());
