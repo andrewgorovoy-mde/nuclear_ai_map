@@ -798,6 +798,12 @@ body { font: 1rem/1.5 var(--sans); color: var(--ink); background: var(--paper); 
 .rec-form button { min-height: 44px; padding: 0 16px; font: 600 0.9375rem var(--sans); letter-spacing: 0; text-transform: none;
   color: #fff; background: var(--accent); border: 0; border-radius: var(--r-pill); }
 .rec-form button.ghost { color: var(--ink); background: var(--paper-2); }
+.rec-form .rec-actions { position: sticky; bottom: 0; margin-top: 0; padding: 8px 0 2px; background: var(--paper); }   /* pinned when the form scrolls */
+.leaflet-popup-scrolled .rec-form { width: auto; }     /* leave room for the scrollbar */
+.rec-form .rec-row > label, .rec-form input, .rec-form select { min-width: 0; }
+@media (max-width: 640px) {   /* phones: the floating ZIP search would cover the note form */
+  body.placing .zip-float, body:has(.rec-form) .zip-float { display: none; }
+}
 .rec-pop .t-kicker, .rec-pop p { font: 0.8125rem var(--sans); letter-spacing: 0; text-transform: none; }
 .rec-pop button { min-height: 36px; font: 600 0.875rem var(--sans); text-transform: none; color: var(--accent); border-bottom-color: var(--accent); }
 .rec-show { font-size: 1rem; }

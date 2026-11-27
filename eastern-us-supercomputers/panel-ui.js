@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PANEL UI — tabs, the phone bottom sheet, the first-visit card and "n on" badges.
+//  PANEL UI — tabs, the phone bottom sheet and "n on" badges (first visits: tutorial.js).
 //  Loaded last; shares the inline script's globals (map). Only moves the interface:
 //  every layer still listens on its own input, so nothing here changes what is drawn.
 // =====================================================================================
@@ -102,14 +102,17 @@
     panelBody.scrollTop = 0;
   });
 
-  // ---------- first visit: how to use the map ----------
-  const howto = $("howto");
-  if (store.get("map-tool-howto") !== "done") howto.hidden = false;
-  $("howto-close").addEventListener("click", () => {
-    howto.hidden = true;
-    store.set("map-tool-howto", "done");
-    current().focus();
-  });
+  // ---------- for the guided tour (tutorial.js), which replaced the first-visit card ----------
+  // show() opens a tab without the phone's "tap the open tab to put it away" toggle.
+  window.panelUI = {
+    show(tabId, sheet = "half") {
+      const tab = $(tabId);
+      if (tab && tab !== current()) select(tab);
+      if (phone.matches) setSheet(sheet);
+    },
+    setSheet(s) { if (phone.matches && body.dataset.sheet !== s) setSheet(s); },
+    openGroup: id => window.openLayerGroup(id)
+  };
 
   // ---------- "n on" badge on each card, so a closed card still says what it shows ----------
   function countOn() {

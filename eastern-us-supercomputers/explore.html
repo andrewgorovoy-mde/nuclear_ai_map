@@ -11,12 +11,16 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="ui.css?v=2026-11-27a">
-<link rel="stylesheet" href="explore.css?v=2026-11-27d">
+<link rel="stylesheet" href="explore.css?v=2026-11-27-tour1">
+<link rel="stylesheet" href="tutorial.css?v=2026-11-27e">
+<!-- The address as it arrived, before the map rewrites it: the tour doesn't pop up over a shared link. -->
+<script>window.MAP_ENTRY = { hash: location.hash };</script>
 </head>
 <body data-sheet="peek">
 <a class="skip-link" href="#panel">Skip to map controls</a>
 <nav class="site-nav" aria-label="Site">
   <a class="brand" href="./">The Counter Map</a>
+  <button class="nav-guide" type="button" id="guide-open" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.7"/><path d="M12 17.2h.01"/></svg><span>Guide</span></button>
   <ul>
     <li><a href="./">Story</a></li>
     <li><a href="explore.html" aria-current="page">Map</a></li>
@@ -67,18 +71,6 @@
 
   <!-- ============ LAYERS: everything on the map, in the score's order ============ -->
   <section class="tp" role="tabpanel" id="tp-layers" aria-labelledby="tab-layers" tabindex="-1">
-    <div class="howto" id="howto" hidden>
-      <h2>How to use this map</h2>
-      <ol>
-        <li>Enter your <b>ZIP code</b> above to see how far you live from the xAI sites and what is known about your area.</li>
-        <li>Move the <b>timeline</b> at the bottom of the map, from 2019 to 2026, to compare before and after xAI arrived.</li>
-        <li>Hatched areas have <b>missing data</b>. Nothing is filled in or guessed.</li>
-        <li>Tap anything on the map to see what it is and where it comes from.</li>
-        <li>Use <b>Save as PDF</b> or <b>Share this view</b> to keep what you see.</li>
-      </ol>
-      <button class="btn" type="button" id="howto-close">Got it</button>
-    </div>
-
     <!-- Neighborhood shading: one measure at a time colors the census tracts -->
     <div class="card shade-card" id="g-shade">
       <p class="shade-title">Neighborhood shading <span>· <b id="tract-year-out">2026</b>, from the timeline</span></p>
@@ -1366,6 +1358,7 @@
     document.body.classList.toggle("placing", on);
     recBanner.hidden = !on;
     recAdd.setAttribute("aria-pressed", String(on));
+    document.dispatchEvent(new CustomEvent("record:placing", { detail: { on } }));   // the guided tour listens
   }
   recAdd.addEventListener("click", () => setPlacing(!document.body.classList.contains("placing")));
   addEventListener("keydown", e => { if (e.key === "Escape") setPlacing(false); });
@@ -1390,7 +1383,11 @@
       <label class="rec-check"><input type="checkbox" name="shareName">Include my name when I export. Left unticked, exports are anonymous.</label>
       <div class="rec-actions"><button type="submit">Save note</button><button type="button" class="ghost" data-cancel>Cancel</button></div>`;
     L.DomEvent.disableClickPropagation(form);
-    const pop = L.popup({ minWidth: 260, autoPanPaddingTopLeft: panelPadding(), closeOnClick: false }).setLatLng(ll).setContent(form).openOn(map);
+    // The form is taller than the map above the timeline on most screens: scroll it inside the popup
+    // (Save and Cancel stay pinned at its foot) so Save is never hidden behind the timeline.
+    const tlH = timelineEl.offsetHeight;
+    const pop = L.popup({ minWidth: 260, maxHeight: Math.max(220, map.getSize().y - tlH - 90), autoPanPaddingTopLeft: panelPadding(),
+      autoPanPaddingBottomRight: L.point(24, tlH + 24), closeOnClick: false }).setLatLng(ll).setContent(form).openOn(map);
     form.querySelector("[name=title]").focus();
     form.querySelector("[data-cancel]").addEventListener("click", () => map.closePopup(pop));
     form.addEventListener("submit", e => {
@@ -1405,6 +1402,7 @@
         link: /^https?:\/\//.test(link) ? link : "", added: new Date().toISOString()
       });
       saveRecords(); map.closePopup(pop); renderRecords();
+      document.dispatchEvent(new CustomEvent("record:add"));
     });
   }
   // Exports follow the research package's record schema, so a note keeps its provenance wherever it goes.
@@ -1736,6 +1734,7 @@
 <script src="zip-search.js?v=2026-11-27b"></script>
 <script src="sources-guide.js?v=2026-11-27b"></script>
 <script src="map-tool.js?v=2026-11-27c"></script>
-<script src="panel-ui.js?v=2026-11-27b"></script>
+<script src="panel-ui.js?v=2026-11-27c"></script>
+<script src="tutorial.js?v=2026-11-27l"></script>
 </body>
 </html>
