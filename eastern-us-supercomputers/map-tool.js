@@ -7,7 +7,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const chk = id => $(`toggle-${id}`)?.checked;
-  const TOGGLES = ["tva", "xai", "plants", "lines", "substations", "counts", "decisions", "juris", "c3", "air", "monitors", "noise", "schools", "ash", "wells", "sat"];
+  const TOGGLES = ["tva", "xai", "plants", "lines", "substations", "counts", "decisions", "juris", "c3", "air", "monitors", "purpleair", "noise", "schools", "ash", "wells", "sat"];
   // ---------- URL state ----------
   // #v=zoom/lat/lng&on=tva,xai&t=2026-11&zip=38109&county=inc&air=pm&xt=solar&xj=federal&dv=2026-11-27
   // Older links (printed exhibits carry them as QR codes) used y= (grid year), m= (record month) and ty= (tract year).
@@ -193,6 +193,11 @@
     { id: "monitors", label: "Regulatory air monitors", on: () => chk("monitors"), when: () => `${SCORE.S.year}`,
       legend: () => li('<i class="mon mon--ok"></i>', "Complete year of data") + li('<i class="mon mon--part"></i>', "Incomplete year") + li('<i class="mon mon--none"></i>', "Not measuring that year"),
       cites: () => [cite("Air monitors", "U.S. EPA AirData annual summaries", "https://aqs.epa.gov/aqsweb/airdata/download_files.html", "official", `${SCORE.S.year}`)] },
+    { id: "purpleair", label: "Community air sensors (PurpleAir)", on: () => chk("purpleair"), when: () => recordsThrough(),
+      legend: () => li('<i class="pa pa--val">8.2</i>', "Monthly mean PM2.5, µg/m³, EPA-corrected") + li('<i class="pa pa--part">–</i>', "Too few days that month") +
+        li('<i class="pa pa--none"></i>', "No readings that month") + li("", "Community sensors, not regulatory monitors; not comparable with EPA standards; not scored"),
+      cites: () => [cite("Community air sensors", "PurpleAir API v1: public outdoor sensors within 10 km of the sites; EPA US-wide correction (Barkjohn et al. 2021)", "https://map.purpleair.com/", "community",
+        SCORE.pointMeta.purpleair?.retrieved ? `retrieved ${fmtDate(SCORE.pointMeta.purpleair.retrieved)}` : "", "observed", "Not regulatory monitors; not scored")] },
     { id: "schools", label: "Schools: chronic absenteeism", on: () => chk("schools"),
       legend: () => li('<span class="sch-icon"><span></span></span>', "School; click on the map for yearly rates"),
       cites: () => [cite("Schools", "TN Dept. of Education; Mississippi Report Card; NCES school locations", "https://www.tn.gov/education/districts/federal-programs-and-oversight/data/data-downloads.html", "official", "", "", "Weak stand-in for respiratory health")] },

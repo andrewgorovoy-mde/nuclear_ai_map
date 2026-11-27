@@ -1,6 +1,14 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "nuke-map", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "8766", "--directory", "/Users/agorovoy/Nuke_map/eastern-us-supercomputers"], "port": 8766 }
+    {
+      "name": "nuke-map",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/Users/agorovoy/Nuke_map/eastern-us-supercomputers/tools/devserver.py",
+        "8766"
+      ],
+      "port": 8766
+    }
   ]
 }

@@ -502,7 +502,8 @@ const SCORE = (() => {
   function setWeights(w) { Object.keys(CATS).forEach(c => { if (Number.isFinite(w[c])) S.weights[c] = Math.min(3, Math.max(0, w[c])); }); computeEff(); }
 
   // ---------- point layers that follow the year ----------
-  const pts = { monitors: null, schools: null, substations: null };
+  const pts = { monitors: null, schools: null, substations: null, purpleair: null };
+  const pointMeta = {};
   const pending = {};
   const POLL = { pm25: "PM2.5", no2: "NO2", so2: "SO2", o3: "Ozone", hcho: "Formaldehyde" };
   function monitorHtml(p) {
@@ -523,9 +524,16 @@ const SCORE = (() => {
   function pointLayer(kind) {
     if (pts[kind]) return Promise.resolve(pts[kind]);
     if (pending[kind]) return pending[kind];            // one load at a time, however fast the switch is flipped
-    const file = { monitors: "data/air-monitors.geojson", schools: "data/schools.geojson", substations: "data/substations.geojson" }[kind];
+    const file = { monitors: "data/air-monitors.geojson", schools: "data/schools.geojson", substations: "data/substations.geojson", purpleair: "data/purpleair.geojson" }[kind];
     return (pending[kind] = load(file).then(data => {
-      if (kind === "substations") {
+      pointMeta[kind] = data.metadata || data.properties || {};
+      if (kind === "purpleair") {
+        pts[kind] = L.geoJSON(data, {
+          attribution: "Community sensors: PurpleAir (not regulatory monitors)",
+          pointToLayer: (f, ll) => L.marker(ll, { icon: paIcon(f.properties), title: `PurpleAir sensor ${f.properties.sensor_index}`, alt: `PurpleAir sensor ${f.properties.sensor_index}`, zIndexOffset: 250 }),
+          onEachFeature: (f, l) => l.bindPopup(() => paHtml(f.properties), { maxWidth: 340, autoPanPaddingTopLeft: panelPadding() })
+        });
+      } else if (kind === "substations") {
         pts[kind] = L.geoJSON(data, {
           attribution: "Substations © OpenStreetMap contributors (ODbL)",
           pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: "sub-icon", html: "<span></span>", iconSize: [10, 10] }), title: f.properties.name || "Substation" }),
@@ -557,12 +565,49 @@ const SCORE = (() => {
   }
   function refreshPoints() {
     if (pts.monitors && map.hasLayer(pts.monitors)) pts.monitors.eachLayer(l => l.setIcon(L.divIcon({ className: "mon-icon", html: `<i class="mon mon--${monitorClass(l.feature.properties)}"></i>`, iconSize: [14, 14] })));
+    if (pts.purpleair && map.hasLayer(pts.purpleair)) pts.purpleair.eachLayer(l => {
+      l.setIcon(paIcon(l.feature.properties));
+      if (l.isPopupOpen()) l.getPopup().setContent(paHtml(l.feature.properties));
+    });
   }
-  [["toggle-monitors", "monitors"], ["toggle-schools", "schools"], ["toggle-substations", "substations"]].forEach(([id, kind]) => {
+  document.addEventListener("time:change", refreshPoints);
+
+  // ---------- PurpleAir community sensors: monthly PM2.5 for the timeline's month. Not regulatory, not scored ----------
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const paMonth = () => (typeof tMonth === "function" ? tMonth() : `${S.year}-12`);
+  // A monthly mean exists only when at least 75% of the month's days have readings (see the data's notes).
+  function paIcon(p) {
+    const m = p.monthly?.[paMonth()];
+    const [cls, text] = m?.pm25 != null ? ["val", (+m.pm25).toFixed(1)] : m ? ["part", "–"] : ["none", ""];
+    return L.divIcon({ className: "pa-icon", html: `<span class="pa pa--${cls}">${text}</span>`, iconSize: null });
+  }
+  function paHtml(p) {
+    const key = paMonth(), yr = key.slice(0, 4), m = p.monthly?.[key];
+    const f1 = x => (+x).toFixed(1);
+    const now = !m ? "no readings this month"
+      : m.pm25 != null ? `<b>${f1(m.pm25)} µg/m³</b> monthly mean, EPA-corrected (${m.days_corrected} of ${m.of} days)${m.pm25_uncorrected != null ? `; uncorrected ${f1(m.pm25_uncorrected)}` : ""}`
+      : m.pm25_uncorrected != null ? `${f1(m.pm25_uncorrected)} µg/m³ uncorrected only: no humidity reading, so no EPA correction (${m.days} of ${m.of} days)`
+      : `only ${m.days} of ${m.of} days had readings: no monthly mean`;
+    const year = MONTHS.map((mon, i) => {
+      const k = `${yr}-${String(i + 1).padStart(2, "0")}`, v = p.monthly?.[k];
+      return `<span class="${k === key ? "cur" : ""}"><b>${mon}</b>${v?.pm25 != null ? f1(v.pm25) : "–"}</span>`;
+    }).join("");
+    const site = { colossus_1: "Colossus 1", southaven: "the Southaven turbines" };
+    const dist = Object.entries(p.km || {}).map(([k, km]) => `${km} km from ${site[k] || k}`).join(" · ");
+    return `<div class="state-pop pa-pop"><strong>PurpleAir sensor ${esc(p.sensor_index)}</strong>
+      <span>${esc(monthLabel(key))}: ${now}</span>
+      <div class="pa-year" aria-label="Monthly means, ${yr}">${year}</div>
+      <span>${esc(dist)}</span>
+      <span>Model ${esc(p.model || "")}${p.correction_fit_on_this_model === false ? ". The EPA correction was not fit on this model, so its corrected values are less certain" : ""}.</span>
+      <span>Community sensor, not a regulatory monitor. Values cannot be compared directly with EPA standards, and they are not part of the score.</span>
+      ${prov({ tier: "community", status: "observed", as_of: p.last_valid_day, source_name: "PurpleAir", source_url: p.url })}</div>`;
+  }
+  [["toggle-monitors", "monitors"], ["toggle-schools", "schools"], ["toggle-substations", "substations"], ["toggle-purpleair", "purpleair"]].forEach(([id, kind]) => {
     const box = $(id);
     if (!box) return;
     box.addEventListener("change", async () => {
       if (kind === "monitors") $("monitors-legend").hidden = !box.checked;
+      if (kind === "purpleair") $("purpleair-legend").hidden = !box.checked;
       try {
         const lay = await pointLayer(kind);
         box.checked ? (lay.addTo(map), refreshPoints()) : map.removeLayer(lay);
@@ -575,6 +620,6 @@ const SCORE = (() => {
   return {
     S, CATS, DISPLAY, YEARS, BEFORE_YEAR, MIN_COVERAGE, DEFAULT_WEIGHTS, INPUT_WEIGHT,
     tractScore, lastScoredYear, yearSummary, inputScore, val, resident, heatCss, heatRgb, yearsText,
-    setYear, setView, setWeights, draw, syncControls, monitorClass
+    setYear, setView, setWeights, draw, syncControls, monitorClass, pointMeta
   };
 })();

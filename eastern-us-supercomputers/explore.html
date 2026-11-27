@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="ui.css?v=2026-11-27a">
-<link rel="stylesheet" href="explore.css?v=2026-11-27c">
+<link rel="stylesheet" href="explore.css?v=2026-11-27d">
 </head>
 <body data-sheet="peek">
 <a class="skip-link" href="#panel">Skip to map controls</a>
@@ -112,6 +112,10 @@
         <div class="sub-legend" id="monitors-legend" hidden>
           <span><i class="mon mon--ok"></i>Complete year</span><span><i class="mon mon--part"></i>Incomplete year</span><span><i class="mon mon--none"></i>Not measuring that year</span>
         </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-purpleair"><span class="lt-text">Community air sensors (PurpleAir) <span class="hint">PM2.5 for the timeline month · not regulatory</span></span></label>
+        <div class="sub-legend" id="purpleair-legend" hidden>
+          <span><i class="pa pa--val">8.2</i>Monthly mean, µg/m³, EPA-corrected</span><span><i class="pa pa--part">–</i>Too few days that month</span><span><i class="pa pa--none"></i>No readings</span>
+        </div>
         <label class="layer-toggle"><input type="checkbox" id="toggle-air"><span class="lt-text">Air-quality readings, TVA area <span class="hint">2025 only</span></span></label>
         <div id="air-opts" hidden>
           <select class="sub-select" id="air-var" aria-label="Air pollutant">
@@ -124,7 +128,7 @@
             <span><span class="key key-aq over" style="display:inline-block;vertical-align:-2px;margin-right:5px"></span>▲ Above standard</span>
           </div>
         </div>
-        <p class="src">Sources: <button class="src-chip" type="button" data-src="pm25_model">EPA air models</button><button class="src-chip" type="button" data-src="monitor_gap">EPA AirData</button></p>
+        <p class="src">Sources: <button class="src-chip" type="button" data-src="pm25_model">EPA air models</button><button class="src-chip" type="button" data-src="monitor_gap">EPA AirData</button><button class="src-chip" type="button" data-src="purpleair">PurpleAir</button></p>
       </div>
     </details>
 
@@ -1728,10 +1732,10 @@
   notesToggle.addEventListener("change", () => (notesToggle.checked ? recLayer.addTo(map) : map.removeLayer(recLayer)));
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="score.js?v=2026-11-27b"></script>
+<script src="score.js?v=2026-11-27c"></script>
 <script src="zip-search.js?v=2026-11-27b"></script>
-<script src="sources-guide.js?v=2026-11-27a"></script>
-<script src="map-tool.js?v=2026-11-27b"></script>
+<script src="sources-guide.js?v=2026-11-27b"></script>
+<script src="map-tool.js?v=2026-11-27c"></script>
 <script src="panel-ui.js?v=2026-11-27b"></script>
 </body>
 </html>

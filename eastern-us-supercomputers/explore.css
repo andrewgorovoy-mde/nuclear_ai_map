@@ -1031,6 +1031,19 @@ body.exporting .gap-notice, body.exporting .zip-float { display: none !important
 .sub-more > summary { min-height: 40px; display: flex; align-items: center; font: 600 0.875rem var(--sans); color: var(--accent); cursor: pointer; }
 .sub-more .xr-list { margin-top: 0; }
 
+/* ---------- PurpleAir community sensors (not regulatory: neutral styling, never colored against a standard) ---------- */
+.pa { display: inline-grid; place-items: center; min-width: 30px; height: 22px; padding: 0 6px; font: 700 0.75rem var(--mono); font-style: normal;
+  color: #3f3366; background: #fff; border: 2px solid #5b4b8a; border-radius: 6px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); white-space: nowrap; }
+.pa--part { color: #5b4b8a; border-style: dashed; }
+.pa--none { min-width: 12px; width: 12px; height: 12px; padding: 0; border-color: #8a8a8a; background: #e9e9e9; border-radius: 50%; box-shadow: none; }
+.pa-icon { transform: translate(-50%, -50%); }
+.sub-legend .pa { margin-right: 6px; vertical-align: middle; }
+.lg .pa { margin-right: 4px; }
+.pa-pop .pa-year { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin: 6px 0; }
+.pa-year span { display: grid; padding: 2px 0; font: 0.75rem var(--mono); text-align: center; background: var(--paper-2); border-radius: 4px; }
+.pa-year span b { font: 600 0.6875rem var(--sans); color: var(--muted); }
+.pa-year span.cur { background: #ece8f6; outline: 2px solid #5b4b8a; }
+
 /* ---------- Method tab ---------- */
 .card-h { margin: 0 0 8px; font: 700 1rem var(--sans); }
 .m-cov { display: grid; gap: 6px; margin-top: 8px; }
