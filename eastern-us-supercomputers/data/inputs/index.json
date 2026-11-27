@@ -1,5 +1,5 @@
 {
- "built": "2026-11-11",
+ "built": "2026-11-27",
  "inputs": [
   {
    "id": "absenteeism",
@@ -157,6 +157,24 @@
     "2025"
    ],
    "file": "data/inputs/monitor_gap.json"
+  },
+  {
+   "id": "no2_satellite",
+   "label": "Satellite NO2 (TROPOMI), annual mean tropospheric column",
+   "category": "air",
+   "unit": "10^15 molecules/cm\u00b2",
+   "direction": "higher_worse",
+   "years": [
+    "2019",
+    "2020",
+    "2021",
+    "2022",
+    "2023",
+    "2024",
+    "2025",
+    "2026"
+   ],
+   "file": "data/inputs/no2_satellite.json"
   },
   {
    "id": "noise",
