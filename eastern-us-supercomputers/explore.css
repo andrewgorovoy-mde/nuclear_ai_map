@@ -1166,3 +1166,86 @@ a.sg-name span { color: var(--accent); }
 }
 
 @media (max-width: 640px) { .timeline .tl-grip { display: none; } .timeline .tl-band { height: 30px; } }
+
+/* =====================================================================================
+   ONE-PAGE BEFORE/AFTER PDF (map-tool.js export mode; cards from insights.js)
+   The page is a fixed size: the maps take what the header, legend, cards and footer leave.
+   ===================================================================================== */
+.xf[hidden] { display: none; }
+.export-panel .sub-note b { font-weight: 600; }
+.xf-cards { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; }
+.xf-cards legend { padding: 0; font: 700 1rem var(--sans); color: var(--ink); }
+.xf-cards legend span { font: 500 0.8125rem var(--sans); color: var(--muted); }
+.xc { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--rule); cursor: pointer; }
+.xc input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); cursor: pointer; }
+.xc b { display: block; font: 600 0.9375rem/1.3 var(--sans); color: var(--ink); }
+.xc span span { display: block; margin-top: 2px; font-size: 0.8125rem; line-height: 1.4; color: var(--ink-2); }
+.xc:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.xc:has(input:focus-visible) { box-shadow: var(--focus-ring); border-radius: 6px; }
+.xf-src { margin-top: 14px; }
+
+.page-1 { display: flex; flex-direction: column; gap: 0.09in; }
+.page-1 > * { flex: none; }
+.ba-maps { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.14in; }
+.ba-fig { position: relative; margin: 0; min-height: 0; display: flex; flex-direction: column; gap: 3pt; }
+.ba-map { flex: 1 1 0; min-height: 0; }
+.ba-still { position: absolute !important; inset: 0; pointer-events: none; }
+.ba-tag {
+  position: absolute; top: 6pt; left: 6pt; z-index: 1001; display: flex; align-items: baseline; gap: 5pt;
+  padding: 3pt 7pt; background: #fff; color: #141414; border: 1.5px solid #141414; font: 600 9.5pt "Inter", sans-serif;
+}
+.ba-tag b { font: 600 7pt var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.ba-tag--after { background: #141414; color: #fff; }
+body.exporting .ba-fig .leaflet-top.leaflet-left { top: 30px; }
+.ba-fig figcaption { height: 2.6em; overflow: hidden; font-size: 6.8pt; line-height: 1.3; color: #4a4a4a; }
+.ba-busy { position: absolute; inset: 0; z-index: 1002; display: grid; place-items: center; background: rgba(255, 255, 255, 0.8); font: 600 10pt "Inter", sans-serif; color: #141414; }
+.ba-busy[hidden] { display: none; }
+
+.ba-legend { position: relative; max-height: 0.8in; overflow: hidden; columns: 5; column-gap: 0.16in; padding-top: 4pt; border-top: 1px solid #d0d0d0; font-size: 6.8pt; line-height: 1.25; }
+.sheet[data-orient="portrait"] .ba-legend { max-height: 1.15in; columns: 3; }
+.ba-legend .lg { margin: 0 0 4pt; }
+.ba-legend .lg h4 { font-size: 7pt; }
+.sheet.dense .ba-legend { font-size: 6.2pt; }
+.sheet.dense .ba-legend .lg-note { display: none; }
+.sheet.lg-cut .ba-legend::after {
+  content: "Full legend: see the link below"; position: absolute; right: 0; bottom: 0; padding: 1pt 0 0 16pt;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 22%); font: 6.3pt var(--mono); color: #4a4a4a;
+}
+
+/* A fixed height, so the maps keep their size while the cards change with the frame. */
+.ba-insights { height: 1.95in; overflow: hidden; display: flex; flex-direction: column; padding-top: 4pt; border-top: 1.5px solid #141414; }
+.sheet[data-orient="portrait"] .ba-insights { height: 3.05in; }
+.ba-insights .ba-cards { flex: 1 1 0; min-height: 0; }
+.ba-insights[hidden] { display: none; }
+.ba-insights h2 { margin: 0 0 4pt; font: 500 7.5pt var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: #141414; }
+.ba-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.16in; }
+.ba-cards[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ba-cards[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ba-cards[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
+.sheet[data-orient="portrait"] .ba-cards:not([data-n="1"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0.1in; }
+.ba-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding-top: 3pt; border-top: 3px solid #141414; }
+.ba-topic { margin: 0; font: 600 6.8pt var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: #4a4a4a; }
+.ba-nums { display: flex; align-items: flex-end; gap: 6pt; margin: 3pt 0 3pt; }
+.ba-nums > div { display: flex; gap: 8pt; }
+.ba-nums span { display: flex; flex-direction: column; }
+.ba-nums b { font: 700 17pt/1 "Inter", sans-serif; letter-spacing: -0.02em; color: #141414; }
+.ba-b b { color: #767676; }
+.ba-nums i { margin-top: 2pt; font: normal 5.8pt var(--mono); color: #6a6a6a; white-space: nowrap; }
+.ba-arrow { padding-bottom: 9pt; font: 600 12pt/1 "Inter", sans-serif; color: #6a6a6a; }
+.ba-text { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; font-size: 7.2pt; line-height: 1.3; }
+.ba-src { margin: 3pt 0 0; font: 5.8pt/1.3 var(--mono); color: #6a6a6a; }
+.sheet.dense .ba-text { -webkit-line-clamp: 9; font-size: 6.7pt; }
+.sheet.dense .ba-nums b { font-size: 14pt; }
+
+.page-1 .sh-notes { margin: 0; padding-top: 4pt; }
+.page-1 .sh-notes p { max-height: calc(8pt * 1.35 * 2); overflow: hidden; line-height: 1.35; }
+.page-1 .sh-qr img, .page-1 .sh-qr canvas { width: 0.68in !important; height: 0.68in !important; }
+.sh-srcline { margin: 1pt 0; }
+.page-2 h2 + .sh-cite { margin-bottom: 10pt; }
+
+@media print {
+  .ba-busy { display: none !important; }
+  .frame[hidden] { display: none !important; }
+  body.exporting .ba-fig .leaflet-top.leaflet-left { top: 0; }
+}
+.ba-empty { margin: 0; padding-top: 0.3in; font-size: 8.5pt; color: #4a4a4a; text-align: center; }

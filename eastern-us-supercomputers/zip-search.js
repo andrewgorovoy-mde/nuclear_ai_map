@@ -214,5 +214,11 @@ const ZIP = (() => {
   phone.addEventListener("change", place);
   place();
 
-  return { search, clear, get current() { return current?.properties.zip || null; }, sections: () => (current ? sections(current, { print: true }) : "") };
+  // The ZIP area and its nearest xAI site, for framing (the PDF page starts here).
+  const frame = () => {
+    if (!current) return null;
+    const near = SITES.map(([id]) => XR_SITES[id].ll).sort((a, c) => siteKm(a, current) - siteKm(c, current))[0];
+    return L.geoJSON(current).getBounds().extend(near).pad(0.08);
+  };
+  return { search, clear, frame, get current() { return current?.properties.zip || null; }, sections: () => (current ? sections(current, { print: true }) : "") };
 })();

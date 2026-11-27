@@ -1,5 +1,5 @@
 // =====================================================================================
-//  MAP TOOL — view state in the URL, and PDF exhibits built from the layers that are on.
+//  MAP TOOL — view state in the URL, and a one-page before/after PDF built from the layers that are on.
 //  Loaded after the inline script in explore.html and shares its globals (map, xr, T, setMonth, …).
 //  The PDF is the browser's own "Save as PDF" of a print sheet laid out at true page size,
 //  so the map on screen is exactly the map on paper.
@@ -282,73 +282,217 @@
   const labelOf = L_ => (typeof L_.label === "function" ? L_.label() : L_.label);
   const active = () => LAYERS.filter(l => l.on());
 
-  // ---------- Export mode ----------
-  const exportEl = $("export"), sheet = $("sheet"), slot = $("sh-map"), mapEl = $("map");
-  const printBtn = $("ex-print"), statusEl = $("ex-status");
+  // ---------- Export mode: one page, the same frame before and after xAI arrived ----------
+  // The After map is the live map. The Before map is a still copy of it at the earlier date: the map is set
+  // to that date, allowed to finish drawing, copied (canvas pixels included) and set back. Both maps share
+  // one frame, one set of layers and one legend, so the only difference between them is the date.
+  const exportEl = $("export"), sheet = $("sheet"), slot = $("sh-map"), beforeSlot = $("ba-before"), mapEl = $("map");
+  const printBtn = $("ex-print"), statusEl = $("ex-status"), busyEl = $("ba-busy");
   const pageStyle = document.createElement("style");
   document.head.appendChild(pageStyle);
-  const scale = L.control.scale({ position: "bottomleft", maxWidth: 140 });
-  let prev = null, gateTimer = null, generatedAt = null;
+  const scale = L.control.scale({ position: "bottomleft", maxWidth: 110 });
+  const XAI_START = MARKS[0].month;                   // Colossus 1, mid-2024
+  // Inputs that exist both before and after xAI arrived (zip-search.js keeps the same list).
+  const BOTH_PERIODS = ["generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
+  let prev = null, generatedAt = null, R = null, askedQ = null;
+  const exporting = () => document.body.classList.contains("exporting");
+  let moving = false;                                // the map is mid-move (a fly-to animation, for instance)
+  map.on("movestart", () => { moving = true; }).on("moveend", () => { moving = false; });
 
   const PAPER = { letter: [11, 8.5], a4: [11.69, 8.27] };
+  let pageSize = "letter landscape";
   function applyPaper() {
     const [w, h] = PAPER[$("ex-paper").value];
     const land = $("ex-orient").value === "landscape";
-    const pw = land ? w : h, ph = land ? h : w;
-    sheet.style.setProperty("--pw", `${pw}in`);
-    sheet.style.setProperty("--ph", `${ph}in`);
+    sheet.style.setProperty("--pw", `${land ? w : h}in`);
+    sheet.style.setProperty("--ph", `${land ? h : w}in`);
     sheet.dataset.orient = land ? "landscape" : "portrait";
     pageSize = `${$("ex-paper").value === "a4" ? "A4" : "letter"} ${land ? "landscape" : "portrait"}`;
     writePageRule();
   }
-  // Every printed page carries the exhibit's title, time and page number, so loose pages can be put back together.
-  let pageSize = "letter landscape";
+  // Every printed page carries the title, time and page number, so loose pages can be put back together.
   const cssStr = t => `"${String(t).replace(/[\\"]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
   function writePageRule() {
-    const title = ($("ex-title").value.trim() || "Untitled exhibit").slice(0, 90);
+    const title = ($("ex-title").value.trim() || "Before and after").slice(0, 90);
     const stamp = generatedAt ? fmtStamp(generatedAt) : "";
     const box = `font: 7pt "IBM Plex Mono", ui-monospace, monospace; color: #6a6a6a;`;
     pageStyle.textContent = `@page { size: ${pageSize}; margin: 0.45in;
       @bottom-left { content: ${cssStr(`The Counter Map · ${title} · Generated ${stamp}`)}; ${box} vertical-align: middle; }
       @bottom-right { content: "Page " counter(page) " of " counter(pages); ${box} vertical-align: middle; } }`;
   }
+  const fmtStamp = d => d.toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
   function tilesBusy() {
     let busy = false;
     map.eachLayer(l => { if (l instanceof L.GridLayer && typeof l.isLoading === "function" && l.isLoading()) busy = true; });
     return busy;
   }
-  function gate() {
-    clearTimeout(gateTimer);
-    printBtn.disabled = true;
-    statusEl.textContent = "Loading map tiles…";
-    const t0 = Date.now();
-    (function poll() {
-      if (!tilesBusy() && Date.now() - t0 > 400) { printBtn.disabled = false; statusEl.textContent = "Ready. Map tiles loaded."; return; }
-      if (Date.now() - t0 > 10000) { printBtn.disabled = false; statusEl.textContent = "Some tiles are slow to load; check the preview before saving."; return; }
-      gateTimer = setTimeout(poll, 200);
-    })();
+
+  // ---------- the two dates ----------
+  const todayMonth = () => T.months[T.today];
+  function setupDates() {
+    const want = askedQ || new URLSearchParams();
+    const bSel = $("ex-before"), aSel = $("ex-after");
+    const bys = SCORE.YEARS.filter(y => y <= SCORE.BEFORE_YEAR);
+    bSel.innerHTML = bys.slice().reverse().map(y => `<option value="${y}-12">Dec ${y}${y === SCORE.BEFORE_YEAR ? " (last full year before xAI)" : ""}</option>`).join("");
+    const afters = ["2024-12", "2025-12"].filter(m => m < todayMonth());
+    if (prev.month >= XAI_START && prev.month < todayMonth() && !afters.includes(prev.month)) afters.push(prev.month);
+    afters.sort().push(todayMonth());
+    aSel.innerHTML = afters.map(m => `<option value="${m}">${monthLabel(m)}${m === todayMonth() ? " (today)" : m === prev.month ? " (map date)" : ""}</option>`).join("");
+    const before = T.months.includes(want.get("before")) && want.get("before") < XAI_START ? want.get("before") : `${SCORE.BEFORE_YEAR}-12`;
+    const after = afters.includes(want.get("after")) ? want.get("after") : prev.month >= XAI_START ? prev.month : todayMonth();
+    if (![...bSel.options].some(o => o.value === before)) bSel.insertAdjacentHTML("beforeend", `<option value="${before}">${monthLabel(before)}</option>`);
+    bSel.value = before; aSel.value = after;
+    R = { before, after, pick: new Map(), cards: [], area: null, titleEdited: !!want.get("title"), pickerHtml: "" };
   }
 
-  const fmtStamp = d => d.toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  // ---------- neighborhood shading: the same on both maps ----------
+  // The cumulative score needs health data, published only through 2023, so after 2023 it would be all hatched.
+  const tractYearHasData = (view, y) => (view === "score" ? SCORE.yearSummary(y).scored > 0 : !!SCORE.S.inputs[view]?.years[String(y)]);
+  const shadeLabel = v => (v === "score" ? "Cumulative impact score" : SCORE.S.inputs[v]?.label || v);
+  function setupShade() {
+    const sel = $("ex-shade"), note = $("ex-shade-note");
+    $("ex-shade-wrap").hidden = !SCORE.S.ready;
+    note.hidden = true;
+    if (!SCORE.S.ready) return;
+    const opts = ["score", ...BOTH_PERIODS.filter(id => SCORE.S.inputs[id])];
+    if (prev.view !== "off" && !opts.includes(prev.view)) opts.push(prev.view);
+    sel.innerHTML = opts.map(v => `<option value="${v}">${esc(shadeLabel(v))}${tractYearHasData(v, +R.after.slice(0, 4)) ? "" : ` (no ${R.after.slice(0, 4)} data)`}</option>`).join("") + `<option value="off">Off</option>`;
+    let v = prev.view;
+    note.hidden = true;
+    // A shading with no data for the After year would hatch that whole map, so it starts off, and says why.
+    if (v !== "off" && !tractYearHasData(v, +R.after.slice(0, 4))) {
+      note.innerHTML = `<b>${esc(shadeLabel(v))}</b> has no data for ${R.after.slice(0, 4)}${v === "score" ? " (health data after 2023 isn't published yet)" : ""}, so neighborhood shading is off on both maps. You can pick a measure that has data in both years.`;
+      note.hidden = false;
+      v = "off";
+    }
+    sel.value = v;
+    if (SCORE.S.view !== v) SCORE.setView(v);
+  }
+
+  // ---------- the Before map: a still copy of the live map at the earlier date ----------
+  let capToken = 0, capTimer = null;
+  // A drawn frame, or 100 ms if the tab is in the background (browsers pause animation frames there).
+  const frame = () => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 100); });
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function settle() {
+    await frame(); await frame();
+    await wait(450);                                   // the satellite layer redraws 250 ms after a date change
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000) {
+      if (!tilesBusy() && [...mapEl.querySelectorAll("img")].every(i => i.complete)) break;
+      await wait(150);
+    }
+    await frame();
+  }
+  function stillCopy() {
+    const c = mapEl.cloneNode(true);
+    c.removeAttribute("id");
+    c.classList.add("ba-still");
+    c.querySelectorAll(".leaflet-control-zoom").forEach(n => n.remove());
+    const src = mapEl.querySelectorAll("canvas"), dst = c.querySelectorAll("canvas");
+    src.forEach((s, i) => {
+      const d = dst[i];
+      if (!d || !s.width || !s.height) return;
+      d.width = s.width; d.height = s.height;
+      try { d.getContext("2d").drawImage(s, 0, 0); } catch (e) { /* an unreadable canvas stays blank */ }
+    });
+    // Ids (the tract hatching patterns) are renamed, so the copy never borrows the live map's.
+    c.querySelectorAll("[id]").forEach(n => {
+      const id = n.id;
+      n.id = `${id}--before`;
+      c.querySelectorAll(`[fill="url(#${id})"]`).forEach(p => p.setAttribute("fill", `url(#${id}--before)`));
+    });
+    c.inert = true;
+    c.setAttribute("aria-hidden", "true");
+    return c;
+  }
+  async function capture() {
+    const token = ++capToken;
+    busyEl.hidden = false;
+    printBtn.disabled = true;
+    statusEl.textContent = "Drawing the Before map…";
+    setMonth(R.before);
+    await settle();
+    if (token !== capToken || !exporting()) return;
+    beforeSlot.replaceChildren(stillCopy());
+    setMonth(R.after);
+    await settle();
+    if (token !== capToken || !exporting()) return;
+    busyEl.hidden = true;
+    renderSheet();
+    printBtn.disabled = false;
+    statusEl.textContent = tilesBusy() ? "Some tiles are slow to load; check the preview before saving." : "Ready.";
+  }
+  const recapture = (ms = 450) => { clearTimeout(capTimer); capTimer = setTimeout(capture, ms); };
+
+  // ---------- the page ----------
+  const chosen = () => R.cards.filter(c => (R.pick.has(c.id) ? R.pick.get(c.id) : c.suggested)).slice(0, INSIGHTS.MAX_CARDS);
+  function placeName(a) {
+    if (ZIP.current) return `ZIP ${ZIP.current}`;
+    const places = [...new Set(a.inView.map(s => INSIGHTS.SITE[s].place))];
+    return places.length ? places.join(" and ").replace(/ and (?=[^,]* and )/, ", ") : "the Memphis area";
+  }
+  const stat = s => `<span><b>${esc(s.v)}</b><i>${esc(s.l)}</i></span>`;
+  const cardHtml = c => `<article class="ba-card">
+      <p class="ba-topic">${esc(c.topic)}</p>
+      <div class="ba-nums"><div class="ba-b">${c.before.map(stat).join("")}</div><span class="ba-arrow" aria-hidden="true">→</span><div class="ba-a">${c.after.map(stat).join("")}</div></div>
+      <p class="ba-text">${esc(c.text)}</p>
+      <p class="ba-src">${c.status === "estimated" ? "Estimate · " : ""}${esc(c.source)}</p>
+    </article>`;
+  function captions(on) {
+    const by = +R.before.slice(0, 4), ay = +R.after.slice(0, 4), v = SCORE.S.view;
+    const reached = MARKS.filter(k => R.after >= k.month);
+    const shade = y => (v === "off" || !SCORE.S.ready ? "" : tractYearHasData(v, y)
+      ? ` Neighborhoods: ${shadeLabel(v).toLowerCase()}, ${y}.` : ` Neighborhoods hatched: no ${shadeLabel(v).toLowerCase()} data for ${y}${v === "score" ? " (health data after 2023 not yet published)" : ""}.`);
+    // Layers with no dates are drawn the same on both maps; say so, so nobody reads them as there in the Before year.
+    const UNDATED = { lines: "power lines", substations: "substations", c3: "the planned Colossus 3 site", ash: "coal ash sites", wells: "aquifer wells" };
+    const undated = on.filter(l => UNDATED[l.id]).map(l => UNDATED[l.id]);
+    const today = undated.length ? ` Shown as they are today on both maps: ${undated.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
+    $("ba-before-label").textContent = monthLabel(R.before);
+    $("ba-after-label").textContent = monthLabel(R.after);
+    $("ba-before-cap").textContent = `Before Colossus 1 arrived (mid-2024).${shade(by)}${today}`;
+    $("ba-after-cap").textContent = `${reached.length ? `After ${reached.map(k => `${k.label} (${k.note})`).join(" and ")}.` : "Before xAI arrived."}${shade(ay)}`;
+  }
+  // The checklist is rebuilt only when the cards themselves change, so a checkbox keeps focus when it is toggled.
+  function renderPicker() {
+    const pick = chosen(), full = pick.length >= INSIGHTS.MAX_CARDS;
+    const html = R.cards.length ? R.cards.map(c => `<label class="xc"><input type="checkbox" data-card="${c.id}">` +
+        `<span><b>${esc(c.topic)}</b><span>${esc(c.text.length > 150 ? `${c.text.slice(0, 147)}…` : c.text)}</span></span></label>`).join("")
+      : `<p class="sub-note">No xAI site is in the frame. Pan or zoom out to include one.</p>`;
+    if (html !== R.pickerHtml) { $("ex-cards").innerHTML = html; R.pickerHtml = html; }
+    $("ex-cards").querySelectorAll("[data-card]").forEach(box => {
+      const on = pick.some(c => c.id === box.dataset.card);
+      box.checked = on;
+      box.disabled = !on && full;
+    });
+    $("ex-cards-count").textContent = R.cards.length ? `· ${pick.length} of ${Math.min(R.cards.length, INSIGHTS.MAX_CARDS)} on the page` : "";
+  }
   function renderSheet() {
+    if (!R) return;
     const on = active();
+    const tags = new Set([...TOGGLES.filter(chk), ...(SCORE.S.view !== "off" ? [`tract:${SCORE.S.view}`] : [])]);
+    const res = INSIGHTS.build({ bounds: map.getBounds(), before: R.before, after: R.after, on: tags });
+    R.cards = res.cards; R.area = res.area;
+    const pick = chosen();
+
+    if (!R.titleEdited) $("ex-title").value = `What changed after xAI came to ${placeName(res.area)}`;
+    $("sh-title").textContent = $("ex-title").value.trim() || "Before and after";
     const by = $("ex-by").value.trim();
-    $("sh-title").textContent = $("ex-title").value.trim() || "Untitled exhibit";
-    const meta = [`Generated ${fmtStamp(generatedAt)}`, `Map date ${recordsThrough()}`];
-    if (ZIP.current) meta.push(`ZIP ${ZIP.current}`);
-    meta.push(`Data version ${DATA_VERSION}`);
-    if (by) meta.push(`Prepared by ${by}`);
-    $("sh-meta").textContent = meta.join(" · ");
+    $("sh-meta").textContent = [`${monthLabel(R.before)} compared with ${monthLabel(R.after)}`, generatedAt && `Made ${fmtStamp(generatedAt)}`, by && `Prepared by ${by}`].filter(Boolean).join(" · ");
+    captions(on);
+
+    $("sh-legend").innerHTML = on.length
+      ? on.map(l => `<div class="lg"><h4>${esc(labelOf(l))}</h4><ul>${l.legend()}</ul></div>`).join("")
+      : `<p class="sh-small">No data layers are switched on: the maps show the basemap only.</p>`;
+    // The cards' box keeps its place (and the maps their size) unless every card was switched off.
+    sheet.querySelector(".ba-insights").hidden = R.cards.length > 0 && !pick.length;
+    $("ba-cards").dataset.n = Math.max(1, pick.length);
+    $("ba-cards").innerHTML = pick.map(cardHtml).join("") ||
+      `<p class="ba-empty">${R.loaded ? "No xAI site is in the frame, so there is nothing to compare here. Zoom out or pan to include one." : "Working out what changed…"}</p>`;
     const notes = $("ex-notes").value.trim();
     $("sh-notes").hidden = !notes;
-    $("sh-notes").innerHTML = notes ? `<h3>Notes</h3><p>${esc(notes)}</p>` : "";
-
-    const legendHtml = on.length
-      ? on.map(l => `<div class="lg"><h4>${esc(labelOf(l))}${l.when ? ` <small>${esc(l.when())}</small>` : ""}</h4><ul>${l.legend()}</ul></div>`).join("")
-      : `<p class="sh-small">No data layers are switched on: this page shows the basemap only.</p>`;
-    $("sh-legend").innerHTML = legendHtml;
-    $("sh-legend2").innerHTML = legendHtml;
+    $("sh-notes").innerHTML = notes ? `<p>${esc(notes)}</p>` : "";
 
     const url = viewUrl();
     $("sh-url").textContent = url;
@@ -356,84 +500,140 @@
     const qr = $("sh-qr");
     qr.innerHTML = "";
     if (window.QRCode) new QRCode(qr, { text: url, width: 84, height: 84, correctLevel: QRCode.CorrectLevel.L });
+    const srcs = [...new Set(pick.map(c => c.source))];
+    const extra = $("ex-sources").checked;
+    $("sh-srcline").textContent = `${srcs.length ? `Sources: ${srcs.join("; ")}. ` : ""}Every map layer's source is listed ${extra ? "on the next page and " : ""}at the link.`;
 
-    const cites = [...on.flatMap(l => l.cites()), ...BASE_CITES()];
-    $("sh-cites").innerHTML = cites.map(c => `<tr><td>${esc(c.layer)}</td><td><b>${esc(c.source)}</b>${c.note ? `<span>${esc(c.note)}</span>` : ""}${c.url ? `<a href="${esc(c.url)}">${esc(c.url)}</a>` : ""}</td>` +
-      `<td>${esc(String(c.tier || "").split("+").map(t => TIER_LABEL[t] || t).join(" + "))}${c.status ? "<br>" : ""}${c.status ? `<span class="sh-st st--${c.status}">${esc(STATUS_LABEL[c.status] || c.status)}</span>` : ""}</td><td>${esc(c.as_of || "")}</td></tr>`).join("");
-    $("sh-extra").innerHTML = on.map(l => l.extra?.() || "").join("");
-    writePageRule();
-    $("sh-attr").innerHTML = `Map data: ${map.attributionControl._container.textContent.replace(/^.*?Leaflet\s*\|\s*/, "")}`;
-    fitLegend();
-  }
-  // Long legends, step by step: tighter type, then a wider two-column legend, then the legend moves to page 2.
-  // The legend is kept beside the map whenever it fits, since an exhibit's key belongs on the same page.
-  function fitLegend() {
-    const side = sheet.querySelector(".sh-side"), w0 = slot.clientWidth, h0 = slot.clientHeight;
-    for (const step of [[], ["dense"], ["dense", "wide"], ["dense", "legend-p2"]]) {
-      sheet.classList.remove("dense", "wide", "legend-p2");
-      sheet.classList.add(...step);
-      if (side.scrollHeight <= side.clientHeight + 1) break;
+    // Optional pages: every source, for legal filings.
+    $("frame-2").hidden = !extra;
+    if (extra) {
+      const cites = [...pick.map(c => cite(`What changed: ${c.topic}`, c.source, "", "", "", c.status || "", "")), ...on.flatMap(l => l.cites()), ...BASE_CITES()];
+      $("sh-cites").innerHTML = cites.map(c => `<tr><td>${esc(c.layer)}</td><td><b>${esc(c.source)}</b>${c.note ? `<span>${esc(c.note)}</span>` : ""}${c.url ? `<a href="${esc(c.url)}">${esc(c.url)}</a>` : ""}</td>` +
+        `<td>${esc(String(c.tier || "").split("+").map(t => TIER_LABEL[t] || t).join(" + "))}${c.status ? "<br>" : ""}${c.status ? `<span class="sh-st st--${c.status}">${esc(STATUS_LABEL[c.status] || c.status)}</span>` : ""}</td><td>${esc(c.as_of || "")}</td></tr>`).join("");
+      $("sh-legend2").innerHTML = $("sh-legend").innerHTML;
+      $("sh-extra").innerHTML = on.map(l => l.extra?.() || "").join("");
+      $("sh-attr").textContent = `Map data: ${map.attributionControl._container.textContent.replace(/^.*?Leaflet\s*\|\s*/, "")}`;
     }
-    if (slot.clientWidth !== w0 || slot.clientHeight !== h0) map.invalidateSize({ pan: false });
+    writePageRule();
+    renderPicker();
+    fitPage();
+  }
+  // The page never grows: tighter type first, then the legend is cut with a pointer to the full one.
+  function fitPage() {
+    const w0 = slot.clientWidth, h0 = slot.clientHeight, lg = $("sh-legend");
+    sheet.classList.remove("dense", "lg-cut");
+    const cramped = () => slot.clientHeight < 2.3 * 96 || lg.scrollHeight > lg.clientHeight + 1 ||
+      [...sheet.querySelectorAll(".ba-text, .ba-card")].some(t => t.scrollHeight > t.clientHeight + 1);
+    if (cramped()) sheet.classList.add("dense");
+    if (lg.scrollHeight > lg.clientHeight + 1) sheet.classList.add("lg-cut");
+    if (slot.clientWidth !== w0 || slot.clientHeight !== h0) { resized(); recapture(); }
+  }
+  // The frame keeps its centre and zoom when the map's box changes size.
+  function resized() {
+    const c = map.getCenter(), z = map.getZoom();
+    map.invalidateSize({ pan: false });
+    map.setView(c, z, { animate: false });
   }
 
   function relayout() {
-    const b = prev?.bounds || map.getBounds();
     applyPaper();
     map.invalidateSize({ pan: false });
-    map.fitBounds(b, { padding: [0, 0], animate: false });
+    map.fitBounds(prev.bounds, { padding: [0, 0], animate: false });
     renderSheet();
-    gate();
+    recapture(100);
   }
 
   function openExport() {
-    if (document.body.classList.contains("exporting")) return;
+    if (exporting()) return;
+    const flying = moving;                         // a fly-to still running (e.g. a ZIP search from a link)
+    map.stop();
     stopPlaying();
     map.closePopup();
     generatedAt = new Date();
-    prev = { autoFit, bounds: map.getBounds(), notes: map.hasLayer(recLayer) };
+    prev = { autoFit, bounds: map.getBounds(), notes: map.hasLayer(recLayer), month: tMonth(), view: SCORE.S.view };
     autoFit = false;
     map.removeLayer(recLayer);                     // private notes never go into an export
     document.body.classList.add("exporting");
     exportEl.hidden = false;
     slot.appendChild(mapEl);
     scale.addTo(map);
-    relayout();
+    setupDates();
+    setupShade();
+    $("ex-sources").checked = askedQ?.get("sources") === "1";
+    askedQ = null;
+    // The home view (two counties, or the whole TVA area) shows little of the xAI sites, so unless the
+    // visitor framed the map themselves, the page starts on the sites (or on their ZIP and its nearest site).
+    if (prev.autoFit || map.getZoom() < 9 || flying) prev.bounds = ZIP.current ? ZIP.frame() : L.latLngBounds(Object.values(XR_SITES).map(s => s.ll)).pad(0.9);
+    applyPaper();
+    map.invalidateSize({ pan: false });
+    map.fitBounds(prev.bounds, { padding: [0, 0], animate: false });
+    if (tMonth() !== R.after) setMonth(R.after);
+    renderSheet();
+    INSIGHTS.load().then(() => { R.loaded = true; if (exporting()) renderSheet(); });
     map.on("moveend zoomend", onExportMove);
+    recapture(50);
     $("ex-title").focus();
   }
   function closeExport() {
-    if (!document.body.classList.contains("exporting")) return;
+    if (!exporting()) return;
+    capToken++;
+    clearTimeout(capTimer);
     map.off("moveend zoomend", onExportMove);
     const b = map.getBounds();
     document.body.classList.remove("exporting");
     exportEl.hidden = true;
     exportEl.before(mapEl);
+    beforeSlot.replaceChildren();
+    busyEl.hidden = true;
     scale.remove();
+    if (SCORE.S.ready && SCORE.S.view !== prev.view) SCORE.setView(prev.view);
+    if (tMonth() !== prev.month) setMonth(prev.month);
     map.invalidateSize({ pan: false });
     map.fitBounds(b, { animate: false });
     if (prev.notes && chk("notes")) recLayer.addTo(map);
     autoFit = false;
     writeHash(true);
   }
-  function onExportMove() { prev.bounds = map.getBounds(); renderSheet(); gate(); }
+  function onExportMove() { prev.bounds = map.getBounds(); renderSheet(); recapture(); }
 
   $("export-open").addEventListener("click", openExport);
   $("ex-close").addEventListener("click", closeExport);
-  addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("exporting")) closeExport(); });
-  ["ex-title", "ex-notes", "ex-by"].forEach(id => $(id).addEventListener("input", renderSheet));
+  addEventListener("keydown", e => { if (e.key === "Escape" && exporting()) closeExport(); });
+  $("ex-title").addEventListener("input", () => { R.titleEdited = true; renderSheet(); });
+  ["ex-notes", "ex-by"].forEach(id => $(id).addEventListener("input", renderSheet));
+  $("ex-sources").addEventListener("change", renderSheet);
   ["ex-paper", "ex-orient"].forEach(id => $(id).addEventListener("change", relayout));
+  $("ex-before").addEventListener("change", e => { R.before = e.target.value; renderSheet(); recapture(50); });
+  $("ex-after").addEventListener("change", e => { R.after = e.target.value; setupShadeKeep(); renderSheet(); recapture(50); });
+  $("ex-shade").addEventListener("change", e => { $("ex-shade-note").hidden = true; SCORE.setView(e.target.value); renderSheet(); recapture(50); });
+  // A new After date can change which shadings have data; keep the choice, refresh the labels.
+  function setupShadeKeep() {
+    const v = $("ex-shade").value;
+    [...$("ex-shade").options].forEach(o => {
+      if (o.value === "off") return;
+      o.textContent = `${shadeLabel(o.value)}${tractYearHasData(o.value, +R.after.slice(0, 4)) ? "" : ` (no ${R.after.slice(0, 4)} data)`}`;
+    });
+    $("ex-shade").value = v;
+  }
+  $("ex-cards").addEventListener("change", e => {
+    const box = e.target.closest("[data-card]");
+    if (!box) return;
+    R.pick.set(box.dataset.card, box.checked);
+    renderSheet();
+  });
   printBtn.addEventListener("click", () => { generatedAt = new Date(); renderSheet(); window.print(); });
 
   // ---------- Start: restore the linked view, then keep the URL current ----------
   restore().then(q => {
     restoring = false;
     if (location.hash.slice(1)) writeHash(true);
+    // #…&export=1 opens the PDF page; before=, after= (YYYY-MM) and sources=1 set its options.
     if (q.get("export") === "1") {
       if (q.get("paper")) $("ex-paper").value = q.get("paper");
       if (q.get("orient")) $("ex-orient").value = q.get("orient");
       if (q.get("title")) $("ex-title").value = q.get("title");
       if (q.get("notes")) $("ex-notes").value = q.get("notes");
+      askedQ = q;
       openExport();
     }
   });

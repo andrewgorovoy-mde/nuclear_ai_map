@@ -332,59 +332,81 @@
 
 
 <div class="export" id="export" hidden>
-  <aside class="export-panel" aria-label="Export settings">
-    <p class="eyebrow">Export PDF</p>
-    <h2>Frame and caption the exhibit</h2>
-    <p class="sub-note">Pan and zoom the map on the page to frame it. Only the layers that are switched on are printed, each with its source. Your private notes are never included.</p>
-    <label class="xf">Title<input id="ex-title" maxlength="120" value="TVA service area and the xAI Colossus sites"></label>
-    <label class="xf">Notes or caption<textarea id="ex-notes" maxlength="1500" placeholder="What this exhibit shows, for whom, a case or class name…"></textarea></label>
+  <aside class="export-panel" aria-label="PDF settings">
+    <p class="eyebrow">Save as PDF</p>
+    <h2>Before and after, on one page</h2>
+    <p class="sub-note">Pan and zoom the <b>After</b> map to frame the area. The <b>Before</b> map copies that frame at the earlier date, with the same layers. Your private notes are never included.</p>
+    <label class="xf">Title<input id="ex-title" maxlength="90"></label>
+    <div class="xf-row">
+      <label class="xf">Before<select id="ex-before"></select></label>
+      <label class="xf">After<select id="ex-after"></select></label>
+    </div>
+    <label class="xf" id="ex-shade-wrap">Neighborhood shading<select id="ex-shade"></select></label>
+    <p class="sub-note" id="ex-shade-note" hidden></p>
+    <fieldset class="xf-cards">
+      <legend>What changed <span id="ex-cards-count"></span></legend>
+      <p class="sub-note">Worked out from the map's data for the area in the frame. Up to 4 fit on the page.</p>
+      <div id="ex-cards"></div>
+    </fieldset>
+    <label class="xf">Note on the page (optional)<textarea id="ex-notes" maxlength="280" placeholder="Who this is for, a meeting date, what to do next…"></textarea></label>
     <label class="xf">Prepared by (optional)<input id="ex-by" maxlength="80"></label>
     <div class="xf-row">
       <label class="xf">Paper<select id="ex-paper"><option value="letter">US Letter</option><option value="a4">A4</option></select></label>
       <label class="xf">Orientation<select id="ex-orient"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
     </div>
+    <label class="layer-toggle xf-src"><input type="checkbox" id="ex-sources"><span class="lt-text">Add a page with every source <span class="hint">For legal filings. The handout stays one page without it.</span></span></label>
     <button class="btn btn-primary" type="button" id="ex-print" disabled>Save as PDF…</button>
     <p class="sub-note" id="ex-status" aria-live="polite">Loading map tiles…</p>
-    <p class="sub-note">Best in Chrome or Edge. In the print dialog, choose <b>Save as PDF</b> and turn off <b>Headers and footers</b> (each page already carries the title, date and page number).</p>
+    <p class="sub-note">Best in Chrome or Edge. In the print dialog, choose <b>Save as PDF</b> and turn off <b>Headers and footers</b> (the page already carries the title, date and page number).</p>
     <button class="btn" type="button" id="ex-close">← Back to the map</button>
   </aside>
   <div class="export-stage">
     <div class="sheet" id="sheet">
       <div class="frame"><section class="page page-1">
         <header class="sh-head">
-          <p class="sh-kicker">The Counter Map · TVA service area &amp; xAI Colossus</p>
+          <p class="sh-kicker">The Counter Map · Before and after xAI's Colossus</p>
           <h1 id="sh-title"></h1>
           <p class="sh-meta" id="sh-meta"></p>
         </header>
-        <div class="sh-body">
-          <div class="sh-map" id="sh-map"></div>
-          <aside class="sh-side">
-            <h3>Legend</h3>
-            <div id="sh-legend"></div>
-            <p class="sh-small sh-see2">Legend: see page 2.</p>
-            <div class="sh-notes" id="sh-notes" hidden></div>
-          </aside>
+        <div class="ba-maps">
+          <figure class="ba-fig">
+            <div class="ba-tag ba-tag--before"><b>Before</b><span id="ba-before-label"></span></div>
+            <div class="sh-map ba-map" id="ba-before"></div>
+            <figcaption id="ba-before-cap"></figcaption>
+          </figure>
+          <figure class="ba-fig">
+            <div class="ba-tag ba-tag--after"><b>After</b><span id="ba-after-label"></span></div>
+            <div class="sh-map ba-map" id="sh-map"><div class="ba-busy" id="ba-busy" hidden>Updating the maps…</div></div>
+            <figcaption id="ba-after-cap"></figcaption>
+          </figure>
         </div>
+        <div class="ba-legend" id="sh-legend"></div>
+        <section class="ba-insights">
+          <h2>What changed</h2>
+          <div class="ba-cards" id="ba-cards"></div>
+        </section>
+        <div class="sh-notes" id="sh-notes" hidden></div>
         <footer class="sh-foot">
           <div id="sh-qr" class="sh-qr" aria-hidden="true"></div>
           <div class="sh-link">
-            <b>Reopen this view:</b> <a id="sh-url"></a>
-            <span>The link opens the map's current data, which may have changed since this page was generated. Sources and their status are listed on the next page. Allegations are not findings.</span>
-            <span id="sh-attr" class="sh-attr"></span>
+            <b>See the live map:</b> <a id="sh-url"></a>
+            <span id="sh-srcline" class="sh-srcline"></span>
+            <span>Compiled from public records. Court filings are allegations, not findings. A screening tool, not a finding of harm. The link opens today's data, which may have changed since this page was made.</span>
           </div>
         </footer>
       </section></div>
-      <div class="frame"><section class="page page-2">
-        <div class="sh-legend2"><h3>Legend</h3><div id="sh-legend2"></div></div>
-        <h2>Sources for the layers shown</h2>
+      <div class="frame" id="frame-2" hidden><section class="page page-2">
+        <h2>Sources for this page</h2>
         <table class="sh-cite">
           <thead><tr><th>Layer</th><th>Source</th><th>Kind of source · claim</th><th>As of</th></tr></thead>
           <tbody id="sh-cites"></tbody>
         </table>
+        <div class="sh-legend2"><h3>Legend</h3><div id="sh-legend2"></div></div>
         <div id="sh-extra"></div>
         <h3>How to read the labels</h3>
         <p class="sh-small"><b>Kind of source.</b> Official: agency, regulator or court record. Secondary: news or reference reporting. Community: residents' or groups' accounts. Self-reported: the company's own statements. Derived: estimated or modeled for this map.</p>
         <p class="sh-small"><b>Kind of claim.</b> Alleged / Filed · allegation: stated in a complaint or filing, not proven. Regulator-stated: stated by the agency. Permitted / Approved: an issued permit or vote. Ruled: a court ruling. Reported: published account. Estimated: computed or modeled. Excerpt: checked only from a search excerpt; read the source before quoting.</p>
+        <p class="sh-small" id="sh-attr"></p>
         <p class="sh-small">Compiled from public records by The Counter Map. Verify each source before relying on it in a filing.</p>
       </section></div>
     </div>
@@ -1730,10 +1752,11 @@
   notesToggle.addEventListener("change", () => (notesToggle.checked ? recLayer.addTo(map) : map.removeLayer(recLayer)));
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="score.js?v=2026-11-27c"></script>
-<script src="zip-search.js?v=2026-11-27b"></script>
+<script src="score.js?v=2026-11-27-pdf1"></script>
+<script src="zip-search.js?v=2026-11-27-pdf1"></script>
 <script src="sources-guide.js?v=2026-11-27b"></script>
-<script src="map-tool.js?v=2026-11-27c"></script>
+<script src="insights.js?v=2026-11-27-pdf1"></script>
+<script src="map-tool.js?v=2026-11-27-pdf1"></script>
 <script src="panel-ui.js?v=2026-11-27c"></script>
 <script src="tutorial.js?v=2026-11-27l"></script>
 </body>

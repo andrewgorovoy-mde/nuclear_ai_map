@@ -257,7 +257,7 @@ const SCORE = (() => {
   // Single-input classes: quintiles of all tract-years.
   let breaks = [];
   function computeBreaks() {
-    if (S.view === "score") { breaks = []; return; }
+    if (S.view === "score" || !S.inputs[S.view]) { breaks = []; return; }   // "off" has no classes
     const d = S.inputs[S.view], all = [];
     Object.values(d.years).forEach(o => Object.entries(o).forEach(([g, x]) => { if (x != null && resident(g)) all.push(x); }));
     all.sort((a, b) => a - b);
