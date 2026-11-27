@@ -151,7 +151,8 @@ const INSIGHTS = (() => {
       const mb = mean(cb), ma = mean(ca), gap = delta - (ma - mb);
       const cname = counties.length === 1 ? counties[0].replace(/, (TN|MS)$/, "") : "their counties";
       county = ` ${cname} average: ${pct(mb)} to ${pct(ma)}` +
-        (gap > 2 ? ", so these schools rose more." : gap < -2 ? ", so these schools fell more." : ".");
+        // Compared with the county's own change (for absence, lower is better), so it holds whether rates rose or fell.
+        (gap > 2 ? ", so these schools did worse than the county." : gap < -2 ? ", so these schools did better than the county." : ".");
     }
     return {
       id: "schools", topic: "School absenteeism", layers: ["schools", "tract:absenteeism"],

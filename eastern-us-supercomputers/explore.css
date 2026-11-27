@@ -1201,7 +1201,9 @@ body.exporting .map-key { display: none; }
 
 /* =====================================================================================
    ONE-PAGE BEFORE/AFTER PDF (map-tool.js export mode; cards from insights.js)
-   The page is a fixed size: the maps take what the header, legend, cards and footer leave.
+   A familiar, map-app look for residents: Roboto, sentence case, soft greys, rounded cards,
+   pill labels on the maps, a full-colour street basemap. The page is a fixed size: the maps
+   take what the header, legend, cards and footer leave.
    ===================================================================================== */
 .xf[hidden] { display: none; }
 .export-panel .sub-note b { font-weight: 600; }
@@ -1216,68 +1218,124 @@ body.exporting .map-key { display: none; }
 .xc:has(input:focus-visible) { box-shadow: var(--focus-ring); border-radius: 6px; }
 .xf-src { margin-top: 14px; }
 
-.page-1 { display: flex; flex-direction: column; gap: 0.09in; }
-.page-1 > * { flex: none; }
-.ba-maps { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.14in; }
-.ba-fig { position: relative; margin: 0; min-height: 0; display: flex; flex-direction: column; gap: 3pt; }
-.ba-map { flex: 1 1 0; min-height: 0; }
-.ba-still { position: absolute !important; inset: 0; pointer-events: none; }
-.ba-tag {
-  position: absolute; top: 6pt; left: 6pt; z-index: 1001; display: flex; align-items: baseline; gap: 5pt;
-  padding: 3pt 7pt; background: #fff; color: #141414; border: 1.5px solid #141414; font: 600 9.5pt "Inter", sans-serif;
+/* ---------- the sheet's type and colours ---------- */
+.sheet {
+  --g-ink: #202124; --g-ink2: #3c4043; --g-muted: #5f6368; --g-faint: #80868b; --g-line: #dadce0;
+  --g-card: #f8f9fa; --g-blue: #1a73e8; --g-blue-soft: #e8f0fe; --g-font: "Roboto", "Inter", system-ui, sans-serif;
+  --g-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+  font-family: var(--g-font); color: var(--g-ink);
 }
-.ba-tag b { font: 600 7pt var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
-.ba-tag--after { background: #141414; color: #fff; }
-body.exporting .ba-fig .leaflet-top.leaflet-left { top: 30px; }
-.ba-fig figcaption { height: 2.6em; overflow: hidden; font-size: 6.8pt; line-height: 1.3; color: #4a4a4a; }
-.ba-busy { position: absolute; inset: 0; z-index: 1002; display: grid; place-items: center; background: rgba(255, 255, 255, 0.8); font: 600 10pt "Inter", sans-serif; color: #141414; }
-.ba-busy[hidden] { display: none; }
+.sheet .sh-head { border-bottom: 0; padding-bottom: 0; }
+.sheet .sh-kicker { display: flex; align-items: center; gap: 4pt; font: 500 8pt var(--g-font); letter-spacing: 0; text-transform: none; color: var(--g-muted); }
+.sheet .sh-kicker::before {
+  content: ""; flex: none; width: 10pt; height: 10pt;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z' fill='%231a73e8'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.sheet h1 { margin: 3pt 0 2pt; font: 500 18pt/1.2 var(--g-font); letter-spacing: 0; color: var(--g-ink); }
+.sheet .sh-meta { font: 400 8pt var(--g-font); color: var(--g-muted); }
+.sheet h3 { font: 500 9pt var(--g-font); letter-spacing: 0; text-transform: none; color: var(--g-ink); }
 
-.ba-legend { position: relative; max-height: 0.8in; overflow: hidden; columns: 5; column-gap: 0.16in; padding-top: 4pt; border-top: 1px solid #d0d0d0; font-size: 6.8pt; line-height: 1.25; }
-.sheet[data-orient="portrait"] .ba-legend { max-height: 1.15in; columns: 3; }
+/* ---------- the two maps ---------- */
+.page-1 { display: flex; flex-direction: column; gap: 0.1in; }
+.page-1 > * { flex: none; }
+.ba-maps { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.16in; }
+.ba-fig { position: relative; margin: 0; min-height: 0; display: flex; flex-direction: column; gap: 4pt; }
+.ba-map { flex: 1 1 0; min-height: 0; }
+.sheet .ba-map { border: 1px solid var(--g-line); border-radius: 12px; }
+.ba-still { position: absolute !important; inset: 0; pointer-events: none; }
+/* Full colour on paper (the screen map is greyed), softened a little toward a light map-app palette. */
+body.exporting .leaflet-tile-pane { filter: saturate(0.78) brightness(1.07) contrast(0.94); opacity: 1; }
+.ba-tag {
+  position: absolute; top: 8pt; left: 8pt; z-index: 1001; display: flex; align-items: center; gap: 5pt;
+  padding: 3pt 10pt 3pt 8pt; background: #fff; color: var(--g-ink); border: 0; border-radius: 999px;
+  box-shadow: var(--g-shadow); font: 400 9pt var(--g-font);
+}
+.ba-tag::before { content: ""; flex: none; width: 8pt; height: 8pt; border-radius: 50%; background: #9aa0a6; }
+.ba-tag--after::before { background: var(--g-blue); }
+.ba-tag b { font: 500 9pt var(--g-font); letter-spacing: 0; text-transform: none; color: var(--g-ink); }
+.ba-tag span { color: var(--g-muted); }
+body.exporting .ba-fig .leaflet-top.leaflet-left { top: 34px; }
+.ba-fig figcaption { height: 2.7em; overflow: hidden; font: 400 6.8pt/1.35 var(--g-font); color: var(--g-muted); }
+.ba-busy { position: absolute; inset: 0; z-index: 1002; display: grid; place-items: center; background: rgba(255, 255, 255, 0.8); font: 500 10pt var(--g-font); color: var(--g-ink); }
+.ba-busy[hidden] { display: none; }
+body.exporting .leaflet-control-scale-line {
+  font: 500 8px var(--g-font, sans-serif); color: #3c4043; background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid #5f6368; border-top: 0;
+}
+body.exporting .leaflet-control-scale-line:not(:first-child) { border-top: 1.5px solid #5f6368; border-bottom: 0; }
+
+/* ---------- legend: one light panel ---------- */
+/* Columns are built by map-tool.js (layoutLegend): CSS multi-column prints unreliably. */
+.ba-legend {
+  --n: 5; position: relative; max-height: 1.1in; overflow: hidden; display: flex; align-items: flex-start; gap: 0.16in;
+  padding: 4pt 9pt; background: var(--g-card); border-radius: 10px; font: 400 6.8pt/1.3 var(--g-font); color: var(--g-ink2);
+}
+.sheet[data-orient="portrait"] .ba-legend { max-height: 1.3in; }
+.ba-legend .lg-col { flex: 0 0 calc((100% - (var(--n) - 1) * 0.16in) / var(--n)); min-width: 0; }
+.ba-legend .sh-small { margin: 0; }
 .ba-legend .lg { margin: 0 0 4pt; }
-.ba-legend .lg h4 { font-size: 7pt; }
+.sheet .lg h4 { font: 500 7pt var(--g-font); color: var(--g-ink); }
+.sheet .lg li em, .sheet .lg h4 small { font: 400 6.3pt var(--g-font); color: var(--g-faint); }
 .sheet.dense .ba-legend { font-size: 6.2pt; }
 .sheet.dense .ba-legend .lg-note { display: none; }
-.sheet.lg-cut .ba-legend::after {
-  content: "Full legend: see the link below"; position: absolute; right: 0; bottom: 0; padding: 1pt 0 0 16pt;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 22%); font: 6.3pt var(--mono); color: #4a4a4a;
-}
+/* layoutLegend keeps a strip at the bottom for this note, so it never sits on a legend line. */
+.sheet.lg-cut .ba-legend::after { content: "More in the full legend at the link below"; position: absolute; right: 9pt; bottom: 3pt; font: 400 6.3pt var(--g-font); color: var(--g-muted); }
 
+/* ---------- what changed: rounded cards ---------- */
 /* A fixed height, so the maps keep their size while the cards change with the frame. */
-.ba-insights { height: 1.95in; overflow: hidden; display: flex; flex-direction: column; padding-top: 4pt; border-top: 1.5px solid #141414; }
-.sheet[data-orient="portrait"] .ba-insights { height: 3.05in; }
-.ba-insights .ba-cards { flex: 1 1 0; min-height: 0; }
+.ba-insights { height: 2in; overflow: hidden; display: flex; flex-direction: column; }
+.sheet[data-orient="portrait"] .ba-insights { height: 3.3in; }
 .ba-insights[hidden] { display: none; }
-.ba-insights h2 { margin: 0 0 4pt; font: 500 7.5pt var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: #141414; }
-.ba-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.16in; }
+.ba-insights h2 { margin: 0 0 5pt; font: 500 11pt var(--g-font); letter-spacing: 0; text-transform: none; color: var(--g-ink); }
+.ba-insights .ba-cards { flex: 1 1 0; min-height: 0; }
+.ba-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.12in; }
 .ba-cards[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ba-cards[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ba-cards[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
 .sheet[data-orient="portrait"] .ba-cards:not([data-n="1"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0.1in; }
-.ba-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding-top: 3pt; border-top: 3px solid #141414; }
-.ba-topic { margin: 0; font: 600 6.8pt var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: #4a4a4a; }
-.ba-nums { display: flex; align-items: flex-end; gap: 6pt; margin: 3pt 0 3pt; }
+.ba-card {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  padding: 7pt 9pt 6pt; background: #fff; border: 1px solid var(--g-line); border-radius: 12px;
+}
+.ba-topic { display: flex; align-items: center; gap: 5pt; margin: 0; font: 500 8pt var(--g-font); letter-spacing: 0; text-transform: none; color: var(--g-ink); }
+.ba-ico { flex: none; display: grid; place-items: center; width: 15pt; height: 15pt; border-radius: 50%; background: var(--g-blue-soft); color: var(--g-blue); }
+.ba-ico svg { width: 9.5pt; height: 9.5pt; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ba-nums { display: flex; align-items: flex-end; gap: 6pt; margin: 4pt 0 3pt; }
 .ba-nums > div { display: flex; gap: 8pt; }
 .ba-nums span { display: flex; flex-direction: column; }
-.ba-nums b { font: 700 17pt/1 "Inter", sans-serif; letter-spacing: -0.02em; color: #141414; }
-.ba-b b { color: #767676; }
-.ba-nums i { margin-top: 2pt; font: normal 5.8pt var(--mono); color: #6a6a6a; white-space: nowrap; }
-.ba-arrow { padding-bottom: 9pt; font: 600 12pt/1 "Inter", sans-serif; color: #6a6a6a; }
-.ba-text { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; font-size: 7.2pt; line-height: 1.3; }
-.ba-src { margin: 3pt 0 0; font: 5.8pt/1.3 var(--mono); color: #6a6a6a; }
-.sheet.dense .ba-text { -webkit-line-clamp: 9; font-size: 6.7pt; }
+.ba-nums b { font: 500 17pt/1 var(--g-font); letter-spacing: -0.01em; color: var(--g-ink); }
+.ba-b b { font-weight: 400; color: var(--g-faint); }
+.ba-nums i { margin-top: 2pt; font: normal 400 6.2pt var(--g-font); color: var(--g-muted); white-space: nowrap; }
+.ba-arrow { padding-bottom: 9pt; font: 400 12pt/1 var(--g-font); color: var(--g-faint); }
+.ba-text { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; font: 400 7.1pt/1.32 var(--g-font); color: var(--g-ink2); }
+.ba-src { margin: auto 0 0; padding-top: 3pt; font: 400 5.9pt/1.3 var(--g-font); color: var(--g-faint); }
+.sheet.dense .ba-text { -webkit-line-clamp: 9; font-size: 6.6pt; }
 .sheet.dense .ba-nums b { font-size: 14pt; }
+.ba-empty { margin: 0; padding-top: 0.3in; font: 400 8.5pt var(--g-font); color: var(--g-muted); text-align: center; }
 
-.page-1 .sh-notes { margin: 0; padding-top: 4pt; }
-.page-1 .sh-notes p { max-height: calc(8pt * 1.35 * 2); overflow: hidden; line-height: 1.35; }
-.page-1 .sh-qr img, .page-1 .sh-qr canvas { width: 0.68in !important; height: 0.68in !important; }
+/* ---------- note and footer ---------- */
+.page-1 .sh-notes { margin: 0; padding: 5pt 9pt; border: 0; border-left: 3px solid var(--g-blue); background: var(--g-blue-soft); border-radius: 0 8px 8px 0; }
+.page-1 .sh-notes p { max-height: calc(8pt * 1.35 * 2); overflow: hidden; font: 400 8pt/1.35 var(--g-font); color: var(--g-ink); }
+.sheet .sh-foot { padding-top: 6pt; border-top: 1px solid var(--g-line); font: 400 6.8pt/1.4 var(--g-font); color: var(--g-muted); }
+.sheet .sh-link b { font-weight: 500; color: var(--g-ink); }
+.sheet .sh-link a { font: 400 6.5pt var(--g-font); color: var(--g-blue); text-decoration: none; }
+.page-1 .sh-qr img, .page-1 .sh-qr canvas { width: 0.66in !important; height: 0.66in !important; }
 .sh-srcline { margin: 1pt 0; }
+
+/* ---------- the optional sources pages, in the same type ---------- */
+.sheet .page-2 h2 { font: 500 14pt var(--g-font); }
 .page-2 h2 + .sh-cite { margin-bottom: 10pt; }
+.sheet .sh-cite { font-family: var(--g-font); }
+.sheet .sh-cite th { font: 500 7pt var(--g-font); letter-spacing: 0; text-transform: none; color: var(--g-muted); border-bottom: 1px solid var(--g-line); }
+.sheet .sh-cite td { border-bottom-color: #eceff1; }
+.sheet .sh-cite tr.sh-cat td { border-bottom-color: var(--g-line); }
+.sheet .sh-cite td a, .sheet .sh-prov, .sheet .sh-prov a, .sheet .sh-list time { font-family: var(--g-font); }
+.sheet .sh-cite td a, .sheet .sh-prov a { color: var(--g-blue); }
+.sheet .sh-st { padding: 0 5pt; border: 1px solid var(--g-line); border-radius: 999px; font: 500 6pt var(--g-font); text-transform: none; color: var(--g-ink2) !important; }
+.sheet .sh-st.st--alleged, .sheet .sh-st.st--filed_allegation { color: #b06000 !important; border-color: #fbbc04; background: #fef7e0; }
 
 @media print {
   .ba-busy { display: none !important; }
   .frame[hidden] { display: none !important; }
   body.exporting .ba-fig .leaflet-top.leaflet-left { top: 0; }
 }
-.ba-empty { margin: 0; padding-top: 0.3in; font-size: 8.5pt; color: #4a4a4a; text-align: center; }

@@ -291,6 +291,24 @@
   const pageStyle = document.createElement("style");
   document.head.appendChild(pageStyle);
   const scale = L.control.scale({ position: "bottomleft", maxWidth: 110 });
+  // On paper the maps use a familiar street basemap in full colour (roads, water, parks), which residents read
+  // more easily than the grey canvas used on screen. Esri World Street Map: same provider as the screen basemap,
+  // no key needed. (CARTO's free basemaps now stamp "API key required" on every tile.)
+  const printBase = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16,
+    attribution: 'Basemap &copy; <a href="https://www.esri.com/">Esri</a>: Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors and the GIS User Community' });
+  const PRINT_CITE = cite("Basemap", "Esri World Street Map (Esri, HERE, Garmin, USGS, © OpenStreetMap contributors, GIS User Community)", "https://www.arcgis.com/home/item.html?id=3b93337983e9436f8db950e38a8629af", "secondary");
+  function printBasemap(on) {
+    if (on) { map.removeLayer(base); map.removeLayer(labels); printBase.addTo(map).bringToBack(); }
+    else { map.removeLayer(printBase); base.addTo(map).bringToBack(); labels.addTo(map); }
+  }
+  // Small line icons for the cards (24-unit grid, drawn with the text colour).
+  const ICON = {
+    turbines: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+    fossil: '<path d="M3 21V11l5 3v-3l5 3v-3l5 3V4h3v17z"/><path d="M2 21h20"/>',
+    schools: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>',
+    air: '<path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 16h13a3 3 0 1 1-3 3"/><path d="M3 12h17"/>',
+    legal: '<path d="M12 3v18"/><path d="M7 21h10"/><path d="M4 7h16"/><path d="M6 7l-3 7a3 3 0 0 0 6 0z"/><path d="M18 7l-3 7a3 3 0 0 0 6 0z"/>'
+  };
   const XAI_START = MARKS[0].month;                   // Colossus 1, mid-2024
   // Inputs that exist both before and after xAI arrived (zip-search.js keeps the same list).
   const BOTH_PERIODS = ["no2_satellite", "generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
@@ -315,7 +333,7 @@
   function writePageRule() {
     const title = ($("ex-title").value.trim() || "Before and after").slice(0, 90);
     const stamp = generatedAt ? fmtStamp(generatedAt) : "";
-    const box = `font: 7pt "IBM Plex Mono", ui-monospace, monospace; color: #6a6a6a;`;
+    const box = `font: 7pt "Roboto", "Inter", system-ui, sans-serif; color: #80868b;`;
     pageStyle.textContent = `@page { size: ${pageSize}; margin: 0.45in;
       @bottom-left { content: ${cssStr(`The Counter Map · ${title} · Generated ${stamp}`)}; ${box} vertical-align: middle; }
       @bottom-right { content: "Page " counter(page) " of " counter(pages); ${box} vertical-align: middle; } }`;
@@ -435,7 +453,7 @@
   }
   const stat = s => `<span><b>${esc(s.v)}</b><i>${esc(s.l)}</i></span>`;
   const cardHtml = c => `<article class="ba-card">
-      <p class="ba-topic">${esc(c.topic)}</p>
+      <p class="ba-topic">${ICON[c.id] ? `<span class="ba-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[c.id]}</svg></span>` : ""}${esc(c.topic)}</p>
       <div class="ba-nums"><div class="ba-b">${c.before.map(stat).join("")}</div><span class="ba-arrow" aria-hidden="true">→</span><div class="ba-a">${c.after.map(stat).join("")}</div></div>
       <p class="ba-text">${esc(c.text)}</p>
       <p class="ba-src">${c.status === "estimated" ? "Estimate · " : ""}${esc(c.source)}</p>
@@ -485,9 +503,8 @@
     $("sh-meta").textContent = [`${monthLabel(R.before)} compared with ${monthLabel(R.after)}`, generatedAt && `Made ${fmtStamp(generatedAt)}`, by && `Prepared by ${by}`].filter(Boolean).join(" · ");
     captions(on);
 
-    $("sh-legend").innerHTML = on.length
-      ? on.map(l => `<div class="lg"><h4>${esc(labelOf(l))}</h4><ul>${l.legend()}</ul></div>`).join("")
-      : `<p class="sh-small">No data layers are switched on: the maps show the basemap only.</p>`;
+    R.legend = on.length ? on.map(l => ({ id: l.id, html: `<div class="lg"><h4>${esc(labelOf(l))}</h4><ul>${l.legend()}</ul></div>` }))
+      : [{ id: "none", html: `<p class="sh-small">No data layers are switched on: the maps show the basemap only.</p>` }];
     // The cards' box keeps its place (and the maps their size) unless every card was switched off.
     sheet.querySelector(".ba-insights").hidden = R.cards.length > 0 && !pick.length;
     $("ba-cards").dataset.n = Math.max(1, pick.length);
@@ -505,15 +522,16 @@
     if (window.QRCode) new QRCode(qr, { text: url, width: 84, height: 84, correctLevel: QRCode.CorrectLevel.L });
     const srcs = [...new Set(pick.map(c => c.source))];
     const extra = $("ex-sources").checked;
-    $("sh-srcline").textContent = `${srcs.length ? `Sources: ${srcs.join("; ")}. ` : ""}Every map layer's source is listed ${extra ? "on the next page and " : ""}at the link.`;
+    $("sh-srcline").textContent = `${srcs.length ? `Sources: ${srcs.join("; ")}. ` : ""}Every map layer's source is listed ${extra ? "on the next page and " : ""}at the link. Basemap © Esri, HERE, Garmin, USGS, OpenStreetMap contributors.`;
 
     // Optional pages: every source, for legal filings.
     $("frame-2").hidden = !extra;
     if (extra) {
-      const cites = [...pick.map(c => cite(`What changed: ${c.topic}`, c.source, "", "", "", c.status || "", "")), ...on.flatMap(l => l.cites()), ...BASE_CITES()];
+      const cites = [...pick.map(c => cite(`What changed: ${c.topic}`, c.source, "", "", "", c.status || "", "")), ...on.flatMap(l => l.cites()),
+        PRINT_CITE, ...BASE_CITES().filter(c => c.layer !== "Basemap")];
       $("sh-cites").innerHTML = cites.map(c => `<tr><td>${esc(c.layer)}</td><td><b>${esc(c.source)}</b>${c.note ? `<span>${esc(c.note)}</span>` : ""}${c.url ? `<a href="${esc(c.url)}">${esc(c.url)}</a>` : ""}</td>` +
         `<td>${esc(String(c.tier || "").split("+").map(t => TIER_LABEL[t] || t).join(" + "))}${c.status ? "<br>" : ""}${c.status ? `<span class="sh-st st--${c.status}">${esc(STATUS_LABEL[c.status] || c.status)}</span>` : ""}</td><td>${esc(c.as_of || "")}</td></tr>`).join("");
-      $("sh-legend2").innerHTML = $("sh-legend").innerHTML;
+      $("sh-legend2").innerHTML = R.legend.map(g => g.html).join("");
       $("sh-extra").innerHTML = on.map(l => l.extra?.() || "").join("");
       $("sh-attr").textContent = `Map data: ${map.attributionControl._container.textContent.replace(/^.*?Leaflet\s*\|\s*/, "")}`;
     }
@@ -523,13 +541,68 @@
   }
   // The page never grows: tighter type first, then the legend is cut with a pointer to the full one.
   function fitPage() {
-    const w0 = slot.clientWidth, h0 = slot.clientHeight, lg = $("sh-legend");
+    const w0 = slot.clientWidth, h0 = slot.clientHeight;
     sheet.classList.remove("dense", "lg-cut");
-    const cramped = () => slot.clientHeight < 2.3 * 96 || lg.scrollHeight > lg.clientHeight + 1 ||
+    let cut = layoutLegend();
+    const cramped = () => cut || slot.clientHeight < 2.3 * 96 ||
       [...sheet.querySelectorAll(".ba-text, .ba-card")].some(t => t.scrollHeight > t.clientHeight + 1);
-    if (cramped()) sheet.classList.add("dense");
-    if (lg.scrollHeight > lg.clientHeight + 1) sheet.classList.add("lg-cut");
+    if (cramped()) { sheet.classList.add("dense"); cut = layoutLegend(); }
     if (slot.clientWidth !== w0 || slot.clientHeight !== h0) { resized(); recapture(); }
+  }
+  // The legend is laid out here, not with CSS columns: printing lays out multi-column boxes differently from
+  // the screen (half-empty panels, groups silently dropped). Each group is measured, then the shortest column
+  // height that fits every group in reading order is used. Groups that cannot fit are left off, and the page
+  // says so. Returns true when something was left off.
+  // When not everything fits, groups are left off least important first: the xAI sites and their record stay.
+  const LEGEND_KEEP = ["zip", "xai", "counts", "decisions", "tract", "schools", "monitors", "air", "purpleair", "c3",
+    "plants", "substations", "lines", "juris", "tva", "county", "bg", "noise", "ash", "wells", "sat"];
+  const keepRank = id => { const k = LEGEND_KEEP.indexOf(id); return k < 0 ? LEGEND_KEEP.length : k; };
+  function layoutLegend() {
+    // NOTE: px kept for the note. SLACK: print wraps text a little differently from the screen it is measured on.
+    const lg = $("sh-legend"), n = sheet.dataset.orient === "portrait" ? 3 : 5, NOTE = 12, SLACK = 4;
+    lg.style.setProperty("--n", n);
+    lg.style.height = "";
+    sheet.classList.remove("lg-cut");
+    lg.innerHTML = `<div class="lg-col">${R.legend.map(g => g.html).join("")}</div>`;
+    const hs = [...lg.firstChild.children].map(el => el.offsetHeight + parseFloat(getComputedStyle(el).marginBottom || 0));
+    const cs = getComputedStyle(lg), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const full = parseFloat(cs.maxHeight) - pad - SLACK;
+    // Columns of at most H for the given groups: in reading order if possible, otherwise packed by size
+    // (tallest into the shortest column, reading order kept inside each column). null if they cannot fit.
+    // A group taller than H takes a column of its own and is trimmed at the bottom, so it never forces other drops.
+    const arrange = (idx, H) => {
+      const ht = i => Math.min(hs[i], H);
+      const cols = [[]];
+      let h = 0;
+      idx.forEach(i => { if (h + ht(i) > H + 0.5 && cols.at(-1).length) { cols.push([]); h = 0; } cols.at(-1).push(i); h += ht(i); });
+      if (cols.length <= n) return cols;
+      const bins = Array.from({ length: n }, () => ({ h: 0, items: [] }));
+      for (const i of idx.slice().sort((a, b) => hs[b] - hs[a])) {
+        const b = bins.reduce((x, y) => (y.h < x.h ? y : x));
+        if (b.h + ht(i) > H + 0.5) return null;
+        b.items.push(i); b.h += ht(i);
+      }
+      return bins.filter(b => b.items.length).map(b => b.items.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
+    };
+    let keep = R.legend.map((_, i) => i), room = full, cut = false;
+    while (!arrange(keep, room) && keep.length > 1) {
+      cut = true; room = full - NOTE;
+      const least = keep.reduce((a, b) => (keepRank(R.legend[b].id) >= keepRank(R.legend[a].id) ? b : a));
+      keep = keep.filter(i => i !== least);
+    }
+    // A group taller than the whole panel is trimmed at the bottom; say so too.
+    if (keep.some(i => hs[i] > room + 0.5) && !cut) { cut = true; room = full - NOTE; }
+    // The shortest column height that still fits, so the columns come out even.
+    let lo = Math.min(room, Math.max(...keep.map(i => hs[i]))), hi = room;
+    if (arrange(keep, lo)) hi = lo;
+    while (hi - lo > 1) { const mid = (lo + hi) / 2; arrange(keep, mid) ? (hi = mid) : (lo = mid); }
+    const cols = arrange(keep, hi) || [keep];
+    if (cut) sheet.classList.add("lg-cut");
+    lg.innerHTML = cols.map(c => `<div class="lg-col">${c.map(i => R.legend[i].html).join("")}</div>`).join("");
+    // An exact height, not just the cap: printing can drop a max-height on this box and let it spill.
+    const tallest = Math.max(...[...lg.children].map(c => c.offsetHeight));
+    lg.style.height = `${Math.ceil(Math.min(tallest, room) + pad + SLACK + (cut ? NOTE : 0))}px`;
+    return cut;
   }
   // The frame keeps its centre and zoom when the map's box changes size.
   function resized() {
@@ -560,6 +633,7 @@
     exportEl.hidden = false;
     slot.appendChild(mapEl);
     scale.addTo(map);
+    printBasemap(true);
     setupDates();
     setupShade();
     $("ex-sources").checked = askedQ?.get("sources") === "1";
@@ -573,6 +647,7 @@
     if (tMonth() !== R.after) setMonth(R.after);
     renderSheet();
     INSIGHTS.load().then(() => { R.loaded = true; if (exporting()) renderSheet(); });
+    document.fonts?.ready.then(() => exporting() && renderSheet());   // the legend is measured in the page's fonts
     map.on("moveend zoomend", onExportMove);
     recapture(50);
     $("ex-title").focus();
@@ -589,6 +664,7 @@
     beforeSlot.replaceChildren();
     busyEl.hidden = true;
     scale.remove();
+    printBasemap(false);
     if (SCORE.S.ready && SCORE.S.view !== prev.view) SCORE.setView(prev.view);
     if (tMonth() !== prev.month) setMonth(prev.month);
     map.invalidateSize({ pan: false });
