@@ -293,7 +293,7 @@
   const scale = L.control.scale({ position: "bottomleft", maxWidth: 110 });
   const XAI_START = MARKS[0].month;                   // Colossus 1, mid-2024
   // Inputs that exist both before and after xAI arrived (zip-search.js keeps the same list).
-  const BOTH_PERIODS = ["generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
+  const BOTH_PERIODS = ["no2_satellite", "generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
   let prev = null, generatedAt = null, R = null, askedQ = null;
   const exporting = () => document.body.classList.contains("exporting");
   let moving = false;                                // the map is mid-move (a fly-to animation, for instance)
@@ -443,8 +443,11 @@
   function captions(on) {
     const by = +R.before.slice(0, 4), ay = +R.after.slice(0, 4), v = SCORE.S.view;
     const reached = MARKS.filter(k => R.after >= k.month);
+    // Lower-case only the first letter, so names like "NO2 (TROPOMI)" keep their capitals; flag partial years.
+    const low = t => t.charAt(0).toLowerCase() + t.slice(1);
+    const partial = y => (/^PARTIAL/i.test(SCORE.S.inputs[v]?.basis?.[y] || "") ? " (partial year)" : "");
     const shade = y => (v === "off" || !SCORE.S.ready ? "" : tractYearHasData(v, y)
-      ? ` Neighborhoods: ${shadeLabel(v).toLowerCase()}, ${y}.` : ` Neighborhoods hatched: no ${shadeLabel(v).toLowerCase()} data for ${y}${v === "score" ? " (health data after 2023 not yet published)" : ""}.`);
+      ? ` Neighborhoods: ${low(shadeLabel(v))}, ${y}${partial(y)}.` : ` Neighborhoods hatched: no ${low(shadeLabel(v))} data for ${y}${v === "score" ? " (health data after 2023 not yet published)" : ""}.`);
     // Layers with no dates are drawn the same on both maps; say so, so nobody reads them as there in the Before year.
     const UNDATED = { lines: "power lines", substations: "substations", c3: "the planned Colossus 3 site", ash: "coal ash sites", wells: "aquifer wells" };
     const undated = on.filter(l => UNDATED[l.id]).map(l => UNDATED[l.id]);
