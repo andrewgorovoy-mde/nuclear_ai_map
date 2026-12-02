@@ -2,8 +2,8 @@
 //  STORY ENGINE — scroll → chapter/step/progress → year → layers + camera + HUD.
 //  You shouldn't need to edit this to change content (see chapters.js / layers.js).
 // =====================================================================================
-import { CHAPTERS, TAGS, META, EXPLAINER, TESTIMONIES, PLACES } from "./chapters.js?v=2026-11-27a";
-import { LAYERS } from "./layers.js?v=2026-11-27a";
+import { CHAPTERS, TAGS, META, EXPLAINER, TESTIMONIES, PLACES } from "./chapters.js";
+import { LAYERS } from "./layers.js";
 
 const L = window.L;
 const DATA_VERSION = "2026-11-11b";

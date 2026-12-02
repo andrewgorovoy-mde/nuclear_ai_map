@@ -75,7 +75,7 @@ export const TESTIMONIES = [
 export const META = {
   title: "The Counter Map",
   subtitle: "TVA, source of paradigm-shift energy",
-  exploreUrl: "explore.html"
+  exploreUrl: "./"
 };
 
 // Reusable places (lat, lng). Sources: Wikipedia / NPS / AHF, compiled 2026-10-28.
@@ -314,7 +314,7 @@ export const CHAPTERS = [
         <tr><td>Air &amp; water</td><td>Mercury in the creek</td><td>NOx, formaldehyde, ozone above standard</td></tr>
         <tr><td>Sound</td><td>—</td><td>60–65 dB hum on Stanton Rd</td></tr>
         <tr><td>Recourse</td><td>Disclosed 1983; Superfund 1989</td><td>NAACP suit, noise class action</td></tr></tbody></table>` },
-      { html: `<p>Oak Ridge was justified as an emergency. AI is proceeding at emergency speed without one. The question the valley already answered once: who carries the cost of haste?</p><p><a class="enter" href="explore.html">Enter the map →</a></p><p class="note">Next chapters: nuclear waste, exclusion zones, lightscape and soundscape.</p>` }
+      { html: `<p>Oak Ridge was justified as an emergency. AI is proceeding at emergency speed without one. The question the valley already answered once: who carries the cost of haste?</p><p><a class="enter" href="./">Enter the map →</a></p><p class="note">Next chapters: nuclear waste, exclusion zones, lightscape and soundscape.</p>` }
     ]
   }
 ];

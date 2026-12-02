@@ -1,13 +1,14 @@
 // =====================================================================================
 //  MAP TOOL — view state in the URL, and a one-page before/after PDF built from the layers that are on.
-//  Loaded after the inline script in explore.html and shares its globals (map, xr, T, setMonth, …).
+//  Loaded after map-core.js and shares its globals (map, xr, T, setMonth, …).
 //  The PDF is the browser's own "Save as PDF" of a print sheet laid out at true page size,
 //  so the map on screen is exactly the map on paper.
 // =====================================================================================
 (() => {
   const $ = id => document.getElementById(id);
   const chk = id => $(`toggle-${id}`)?.checked;
-  const TOGGLES = ["tva", "xai", "plants", "lines", "substations", "counts", "decisions", "juris", "c3", "air", "monitors", "purpleair", "noise", "schools", "ash", "wells", "sat"];
+  // "timeline" is the full 2019–2026 timeline (under More); the rest are map layers.
+  const TOGGLES = ["tva", "xai", "plants", "lines", "substations", "counts", "decisions", "juris", "c3", "air", "monitors", "purpleair", "noise", "schools", "ash", "wells", "sat", "satmap", "timeline"];
   // ---------- URL state ----------
   // #v=zoom/lat/lng&on=tva,xai&t=2026-11&zip=38109&county=inc&air=pm&xt=solar&xj=federal&dv=2026-11-27
   // Older links (printed exhibits carry them as QR codes) used y= (grid year), m= (record month) and ty= (tract year).
@@ -41,6 +42,7 @@
   }
   map.on("moveend", () => writeHash());
   document.querySelector(".panel").addEventListener("change", () => writeHash());
+  $("toggle-satmap").addEventListener("change", () => writeHash());   // the satellite button sits on the map, not in the panel
   ["score:change", "time:change", "zip:change"].forEach(ev => document.addEventListener(ev, () => writeHash()));
 
   const until = (cond, ms = 15000) => new Promise(res => {
@@ -79,9 +81,12 @@
     await until(() => SCORE.S.ready);
     // Old links scored missing data with gap=; that value is ignored now (missing data is left out).
     // Printed exhibits carry these links, so say plainly that the numbers may differ from the printout.
-    if (q.has("gap")) {
+    // Links made before Dec 1, 2026 carry a sixth weight, for legal activity, which is no longer scored.
+    const why = [q.has("gap") && `It scored missing data as ${esc(q.get("gap"))} out of 100; missing data is now left out.`,
+      (q.get("w") || "").split(",").length > Object.keys(SCORE.CATS).length && "It counted legal activity in the score; it no longer does."].filter(Boolean);
+    if (why.length) {
       const box = $("old-link");
-      box.innerHTML = `<b>This link was made with an earlier method.</b><span>It scored missing data as ${esc(q.get("gap"))} out of 100. Scores now leave missing data out, so they may differ from a printout made with this link.</span><button class="gn-close" type="button" aria-label="Close this notice">×</button>`;
+      box.innerHTML = `<b>This link was made with an earlier method.</b><span>${why.join(" ")} Scores may differ from a printout made with it.</span><button class="gn-close" type="button" aria-label="Close this notice">×</button>`;
       box.hidden = false;
       box.querySelector(".gn-close").addEventListener("click", () => { box.hidden = true; });
     }
@@ -90,8 +95,8 @@
       q.get("w").split(",").map(Number).forEach((x, i) => { const c = Object.keys(SCORE.CATS)[i]; if (c) w[c] = x; });
       SCORE.setWeights(w);
     }
-    if (q.get("tv") && (q.get("tv") in SCORE.S.inputs || ["score", "off"].includes(q.get("tv")))) SCORE.S.view = q.get("tv");
-    SCORE.syncControls(); SCORE.draw();
+    if (q.get("tv") && (q.get("tv") in SCORE.S.inputs || ["score", "off"].includes(q.get("tv")))) SCORE.setView(q.get("tv"));
+    else { SCORE.syncControls(); SCORE.draw(); }
     // The date: t= now; older links carried the record month (m=) or the tract year (ty=).
     const t = q.get("t") || q.get("m") || (q.get("ty") ? `${q.get("ty")}-12` : "");
     if (T.months.includes(t)) setMonth(t);
@@ -152,12 +157,12 @@
 
   // ---------- tract layer: score or a single input ----------
   const scoreInputs = () => SCORE.S.order.filter(id => SCORE.S.inputs[id].category in SCORE.CATS);
-  const tractLabel = () => (SCORE.S.view === "score" ? `Cumulative impact, ${SCORE.S.year}` : `${SCORE.S.inputs[SCORE.S.view].label}, ${SCORE.S.year}`);
+  const tractLabel = () => (SCORE.S.view === "score" ? `Impact score, ${SCORE.S.year}${SCORE.S.tYear > SCORE.S.year ? " (latest)" : ""}` : `${SCORE.S.inputs[SCORE.S.view].label}, ${SCORE.S.year}`);
   const inputCite = (d, layer) => cite(layer, d.source.name, d.source.url?.startsWith("http") ? d.source.url : "", d.source.tier, d.basis?.[SCORE.S.year] || Object.keys(d.years).join(", "), "", d.notes?.[0]);
   const TRACT_LAYER = {
     id: "tract", label: tractLabel, on: () => SCORE.S.ready && SCORE.S.view !== "off", when: () => "Shelby + DeSoto tracts",
-    legend: () => `<li class="sh-seq"><div class="tract-legend">${$("tract-legend").innerHTML}</div></li>` + li("", esc($("tract-note").textContent)) +
-      (SCORE.S.view === "score" ? li("", `Weights: ${SCORE.DISPLAY.map(c => `${SCORE.CATS[c]} ${SCORE.S.weights[c]}`).join(", ")}. Missing data is left out, never filled in; hatched neighborhoods have less than ${Math.round(SCORE.MIN_COVERAGE * 100)}% of the weighted data and no score. Shading smoothed for display. Screening index from public data, not a finding.`) : ""),
+    // The weights and method are on the sources page and at the link; the key is the color scale only.
+    legend: () => `<li class="sh-seq"><div class="tract-legend">${$("tract-legend").innerHTML}</div></li>`,
     cites: () => (SCORE.S.view === "score" ? scoreInputs().map(id => inputCite(SCORE.S.inputs[id], `Score: ${SCORE.CATS[SCORE.S.inputs[id].category]}`))
       : [inputCite(SCORE.S.inputs[SCORE.S.view], "Tract layer")]).concat([cite("Tract boundaries", "U.S. Census Bureau TIGERweb, 2020 census tracts", "https://tigerweb.geo.census.gov/", "official")]),
     extra: () => {
@@ -179,8 +184,8 @@
   };
 
   const ZIP_LAYER = {
-    id: "zip", label: () => `Your area: ZIP ${ZIP.current}`, on: () => !!ZIP.current, when: () => recordsThrough(),
-    legend: () => li('<span class="key key-zip"></span>', "ZIP area outline (Census ZIP Code Tabulation Area, 2020)"),
+    id: "zip", label: () => `ZIP ${ZIP.current}`, on: () => !!ZIP.current, when: () => recordsThrough(),
+    legend: () => li('<span class="key key-zip"></span>', "Your ZIP"),
     cites: () => [cite("ZIP area", "U.S. Census Bureau, 2020 ZIP Code Tabulation Areas and ZCTA-to-tract relationship file", "https://www.census.gov/geographies/reference-files/time-series/geo/relationship-files.2020.html", "official", "2020", "", "ZCTAs approximate ZIP codes")],
     extra: () => `<h3>Your area: ZIP ${esc(ZIP.current)}, ${esc(recordsThrough())}</h3><div class="sh-zip">${ZIP.sections()}</div>`
   };
@@ -205,9 +210,10 @@
       legend: () => li('<span class="key key-tva"></span>', "Service-area boundary; area outside is faded"),
       cites: () => [cite("TVA service area", "TVA, TVA_Power_Service_Area", "https://www.tva.com/", "official", "Dec 8, 2016")] },
     { id: "xai", label: "xAI sites", on: () => chk("xai"),
-      legend: () => li('<span class="key key-dc"></span>', "Data center: Colossus 1 (Memphis), Colossus 2 (Whitehaven)") +
-        li(triangle, "xAI gas turbines, Southaven, MS (behind the meter, not in EIA data)") +
-        li('<span class="key key-xlink"></span>', "Turbines to the data center they power; schematic, not the cable route"),
+      // On the PDF each site is a ring, so the photo inside it shows (explore.css).
+      legend: () => (exporting() ? li('<span class="key key-ring"></span>', "xAI site (data center or gas turbines)")
+        : li('<span class="key key-dc"></span>', "Data center") + li(triangle, "Gas turbines")) +
+        li('<span class="key key-xlink"></span>', "Powers the data center"),
       cites: () => [
         cite("xAI sites", "NAACP v. X.AI Corp., complaint (N.D. Miss. 3:26-cv-00074)", NAACP, "official", "Apr 14, 2026", "filed_allegation", "Allegations, not findings"),
         cite("xAI sites", "MDEQ Agreed Order (turbine inventory)", "https://opcgis.deq.state.ms.us/ensearchonline/get_doc.aspx?dt=order&id=1862315", "official", "Jul 30, 2026", "regulator_stated"),
@@ -217,8 +223,8 @@
     { id: "plants", label: "Power plants", on: () => chk("plants"), when: () => `${gridYear()}${gridYear() < tYear() ? " (latest EIA data)" : ""}`,
       legend: () => [...document.querySelectorAll("#plant-types input:checked")].map(b => {
           const t = b.dataset.type;
-          return li(shapeSvg(t, 12), `${PLANT_TYPES[t].label} <em>${document.querySelector(`[data-num="${t}"]`)?.textContent || ""}</em>`);
-        }).join("") + li("", `Symbol size: capacity online in ${gridYear()}; symbol type: largest fuel`),
+          return li(shapeSvg(t, 12), PLANT_TYPES[t].label);
+        }).join("") + li("", "Bigger symbol, bigger plant"),
       cites: () => [cite("Power plants", "U.S. EIA Form 860 generator data, 2025", "https://www.eia.gov/electricity/data/eia860/", "official", "2025", "", "Retirements recorded only since 1995"),
         cite("Power plants", "U.S. EPA Clean Air Markets (emissions in plant details)", "https://campd.epa.gov/", "official", "2025")] },
     { id: "lines", label: "Transmission lines", on: () => chk("lines"), when: () => "today",
@@ -226,8 +232,8 @@
           .map(([k, t]) => li(`<span class="key key-v key-${k}"></span>`, t)).join("") + li("", "Present-day network, shown the same at every date"),
       cites: () => [cite("Transmission lines", "HIFLD Electric Power Transmission Lines", "https://hifld-geoplatform.hub.arcgis.com/", "official", "", "", "Clipped to the TVA area; present-day network")] },
     { id: "counts", label: "Turbine counts", on: () => chk("counts"), when: () => recordsThrough(),
-      legend: () => li('<span class="count-icon"><span>35</span></span>', "Latest turbine count at the site") +
-        li('<span class="count-icon"><span class="alleged">35*</span></span>', "* the latest count is an allegation (court filing)"),
+      legend: () => li('<span class="count-icon"><span>35</span></span>', "Number of turbines") +
+        li('<span class="count-icon"><span class="alleged">35*</span></span>', "* from a lawsuit, not proven"),
       cites: () => recordCites("Turbine counts", xr.counts.filter(c => dateKey(c.date) <= xrEnd())),
       extra: () => {
         const rows = ["southaven", "colossus1"].flatMap(site => countsAt(site).upto.map(c => ({ ...c, siteName: XR_SITES[site].name })));
@@ -235,10 +241,9 @@
         return `<h3>Turbine counts on record through ${recordsThrough()}</h3><ol class="sh-list">${rows.map(c =>
           `<li><time>${esc(fmtDate(c.date))} · ${esc(c.siteName)}</time>${esc(c.label)}${printProv({ ...c, as_of: c.date })}</li>`).join("")}</ol>`;
       } },
-    { id: "decisions", label: "Decisions", on: () => chk("decisions"), when: () => recordsThrough(),
-      legend: () => li('<span class="lgi lgi--inj">!</span>', "Injunction motions and rulings (number at the site)") + li('<span class="lgi lgi--case">§</span>', "Lawsuits, court filings and rulings, notices of intent to sue, appeals") +
-        li('<span class="lgi lgi--permit">P</span>', "Permits, applications, hearings, orders, votes") +
-        li("", `Jurisdictions: ${[...xr.juris].map(k => XR_JURIS[k]).join(", ") || "none"}`),
+    { id: "decisions", label: "Permits and lawsuits", on: () => chk("decisions"), when: () => recordsThrough(),
+      legend: () => li('<span class="lgi lgi--inj">!</span>', "Request to stop it (injunction)") + li('<span class="lgi lgi--case">§</span>', "Lawsuit or ruling") +
+        li('<span class="lgi lgi--permit">P</span>', "Permit, hearing or vote"),
       cites: () => recordCites("Decisions", eventsShown()),
       extra: () => {
         const ev = eventsShown();
@@ -291,16 +296,10 @@
   const pageStyle = document.createElement("style");
   document.head.appendChild(pageStyle);
   const scale = L.control.scale({ position: "bottomleft", maxWidth: 110 });
-  // On paper the maps use a familiar street basemap in full colour (roads, water, parks), which residents read
-  // more easily than the grey canvas used on screen. Esri World Street Map: same provider as the screen basemap,
-  // no key needed. (CARTO's free basemaps now stamp "API key required" on every tile.)
-  const printBase = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16,
-    attribution: 'Basemap &copy; <a href="https://www.esri.com/">Esri</a>: Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors and the GIS User Community' });
-  const PRINT_CITE = cite("Basemap", "Esri World Street Map (Esri, HERE, Garmin, USGS, © OpenStreetMap contributors, GIS User Community)", "https://www.arcgis.com/home/item.html?id=3b93337983e9436f8db950e38a8629af", "secondary");
-  function printBasemap(on) {
-    if (on) { map.removeLayer(base); map.removeLayer(labels); printBase.addTo(map).bringToBack(); }
-    else { map.removeLayer(printBase); base.addTo(map).bringToBack(); labels.addTo(map); }
-  }
+  // On paper both maps are satellite photos, each from its own date (Dec 2, 2026: the before and after is easiest to
+  // see on the ground). Esri World Imagery Wayback, the release on or before each map's month (map-core.js).
+  const PRINT_CITE = cite("Basemap", "Esri World Imagery Wayback (Esri, Vantor, Earthstar Geographics), the release on or before each map's month; place labels: Esri World Boundaries and Places", "https://livingatlas.arcgis.com/wayback/", "secondary");
+  const printBasemap = on => exportImagery(on);      // off: back to the grey map or the satellite view
   // Small line icons for the cards (24-unit grid, drawn with the text colour).
   const ICON = {
     turbines: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
@@ -364,10 +363,10 @@
     R = { before, after, pick: new Map(), cards: [], area: null, titleEdited: !!want.get("title"), pickerHtml: "" };
   }
 
-  // ---------- neighborhood shading: the same on both maps ----------
-  // The cumulative score needs health data, published only through 2023, so after 2023 it would be all hatched.
-  const tractYearHasData = (view, y) => (view === "score" ? SCORE.yearSummary(y).scored > 0 : !!SCORE.S.inputs[view]?.years[String(y)]);
-  const shadeLabel = v => (v === "score" ? "Cumulative impact score" : SCORE.S.inputs[v]?.label || v);
+  // ---------- neighborhood colors on both maps ----------
+  // The impact score follows each map's date up to its latest year (score.js), so it always has data.
+  const tractYearHasData = (view, y) => (view === "score" ? true : !!SCORE.S.inputs[view]?.years[String(y)]);
+  const shadeLabel = v => (v === "score" ? "Impact score" : SCORE.S.inputs[v]?.label || v);
   function setupShade() {
     const sel = $("ex-shade"), note = $("ex-shade-note");
     $("ex-shade-wrap").hidden = !SCORE.S.ready;
@@ -380,7 +379,7 @@
     note.hidden = true;
     // A shading with no data for the After year would hatch that whole map, so it starts off, and says why.
     if (v !== "off" && !tractYearHasData(v, +R.after.slice(0, 4))) {
-      note.innerHTML = `<b>${esc(shadeLabel(v))}</b> has no data for ${R.after.slice(0, 4)}${v === "score" ? " (health data after 2023 isn't published yet)" : ""}, so neighborhood shading is off on both maps. You can pick a measure that has data in both years.`;
+      note.innerHTML = `<b>${esc(shadeLabel(v))}</b> has no data for ${R.after.slice(0, 4)}, so neighborhoods are left uncolored on both maps. You can pick a measure that has data in both years.`;
       note.hidden = false;
       v = "off";
     }
@@ -408,6 +407,9 @@
     c.removeAttribute("id");
     c.classList.add("ba-still");
     c.querySelectorAll(".leaflet-control-zoom").forEach(n => n.remove());
+    // Tiles fade in; the satellite photos change with the date, so the Before photos can be caught mid-fade
+    // (opacity 0) when the copy is taken. The copy shows every loaded tile in full.
+    c.querySelectorAll(".leaflet-tile").forEach(t => { t.style.opacity = ""; });
     const src = mapEl.querySelectorAll("canvas"), dst = c.querySelectorAll("canvas");
     src.forEach((s, i) => {
       const d = dst[i];
@@ -444,6 +446,39 @@
   }
   const recapture = (ms = 450) => { clearTimeout(capTimer); capTimer = setTimeout(capture, ms); };
 
+  // ---------- who lives here: one line under the title ----------
+  // Residents of the ZIP (each census tract's people times the share of the tract inside the ZIP), or of the
+  // neighborhoods whose centre is on the After map. Shares are weighted by people; income is the middle of the
+  // neighborhoods' median household incomes, weighted by people (so "about"). Census ACS 2020–2024.
+  function peopleLine() {
+    if (!SCORE.S.ready) return "";
+    const tracts = ZIP.current ? ZIP.tracts() : Object.entries(SCORE.S.meta.tracts)
+      .filter(([g, t]) => SCORE.resident(g) && map.getBounds().contains([t.lat, t.lng])).map(([g]) => [g, 1]);
+    const rows = tracts.map(([g, w]) => ({ g, n: (SCORE.S.meta.tracts[g]?.pop || 0) * w })).filter(r => r.n > 0);
+    const total = rows.reduce((a, r) => a + r.n, 0);
+    if (total < 100) return "";
+    const latest = id => { const d = SCORE.S.inputs[id]; return d && d.years[Object.keys(d.years).sort().at(-1)]; };
+    const share = id => {
+      const v = latest(id);
+      if (!v) return null;
+      const rs = rows.filter(r => v[r.g] != null), n = rs.reduce((a, r) => a + r.n, 0);
+      return n ? rs.reduce((a, r) => a + r.n * v[r.g], 0) / n : null;
+    };
+    const black = share("black_pct"), poor = share("poverty");
+    const inc = latest("income"), incRows = inc ? rows.filter(r => inc[r.g] != null).sort((a, b) => inc[a.g] - inc[b.g]) : [];
+    const half = incRows.reduce((a, r) => a + r.n, 0) / 2;
+    let acc = 0, mid = null;
+    for (const r of incRows) { acc += r.n; if (acc >= half) { mid = inc[r.g]; break; } }
+    const round = n => (n >= 10000 ? Math.round(n / 1000) * 1000 : Math.round(n / 100) * 100).toLocaleString("en-US");
+    const where = ZIP.current ? `in ZIP ${esc(ZIP.current)}` : "in the neighborhoods on this map";
+    return [
+      `<b>About ${round(total)} people live ${where}</b>`,
+      black != null && `${Math.round(black)}% Black`,
+      poor != null && (poor >= 15 ? `about 1 in ${Math.max(2, Math.round(100 / poor))} below the poverty line` : `${Math.round(poor)}% below the poverty line`),
+      mid != null && `typical household income about $${round(mid)}`
+    ].filter(Boolean).join(" · ");
+  }
+
   // ---------- the page ----------
   const chosen = () => R.cards.filter(c => (R.pick.has(c.id) ? R.pick.get(c.id) : c.suggested)).slice(0, INSIGHTS.MAX_CARDS);
   function placeName(a) {
@@ -453,10 +488,9 @@
   }
   const stat = s => `<span><b>${esc(s.v)}</b><i>${esc(s.l)}</i></span>`;
   const cardHtml = c => `<article class="ba-card">
-      <p class="ba-topic">${ICON[c.id] ? `<span class="ba-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[c.id]}</svg></span>` : ""}${esc(c.topic)}</p>
+      <p class="ba-topic">${ICON[c.id] ? `<span class="ba-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[c.id]}</svg></span>` : ""}${esc(c.topic)}${c.viz?.chip ? `<span class="ba-flag${c.viz.tone ? ` is-${c.viz.tone}` : ""}">${esc(c.viz.chip)}</span>` : ""}</p>
       <div class="ba-nums"><div class="ba-b">${c.before.map(stat).join("")}</div><span class="ba-arrow" aria-hidden="true">→</span><div class="ba-a">${c.after.map(stat).join("")}</div></div>
-      <p class="ba-text">${esc(c.text)}</p>
-      <p class="ba-src">${c.status === "estimated" ? "Estimate · " : ""}${esc(c.source)}</p>
+      <p class="ba-text">${esc(c.viz?.say || c.text)}${c.status === "estimated" ? " (estimate)" : ""}</p>
     </article>`;
   function captions(on) {
     const by = +R.before.slice(0, 4), ay = +R.after.slice(0, 4), v = SCORE.S.view;
@@ -464,22 +498,27 @@
     // Lower-case only the first letter, so names like "NO2 (TROPOMI)" keep their capitals; flag partial years.
     const low = t => t.charAt(0).toLowerCase() + t.slice(1);
     const partial = y => (/^PARTIAL/i.test(SCORE.S.inputs[v]?.basis?.[y] || "") ? " (partial year)" : "");
-    const shade = y => (v === "off" || !SCORE.S.ready ? "" : tractYearHasData(v, y)
-      ? ` Neighborhoods: ${low(shadeLabel(v))}, ${y}${partial(y)}.` : ` Neighborhoods hatched: no ${low(shadeLabel(v))} data for ${y}${v === "score" ? " (health data after 2023 not yet published)" : ""}.`);
+    const shade = y => (v === "off" || !SCORE.S.ready ? "" : v === "score"
+      ? ` Neighborhoods: impact score, ${SCORE.scoreYear(y)}${SCORE.scoreYear(y) < y ? " (latest)" : ""}.` : tractYearHasData(v, y)
+      ? ` Neighborhoods: ${low(shadeLabel(v))}, ${y}${partial(y)}.` : ` Neighborhoods hatched: no ${low(shadeLabel(v))} data for ${y}.`);
     // Layers with no dates are drawn the same on both maps; say so, so nobody reads them as there in the Before year.
     const UNDATED = { lines: "power lines", substations: "substations", c3: "the planned Colossus 3 site", ash: "coal ash sites", wells: "aquifer wells" };
     const undated = on.filter(l => UNDATED[l.id]).map(l => UNDATED[l.id]);
     const today = undated.length ? ` Shown as they are today on both maps: ${undated.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
     $("ba-before-label").textContent = monthLabel(R.before);
     $("ba-after-label").textContent = monthLabel(R.after);
-    $("ba-before-cap").textContent = `Before Colossus 1 arrived (mid-2024).${shade(by)}${today}`;
-    $("ba-after-cap").textContent = `${reached.length ? `After ${reached.map(k => `${k.label} (${k.note})`).join(" and ")}.` : "Before xAI arrived."}${shade(ay)}`;
+    // Under the maps: the photo's date (it can be a little older than the map's date), and only what would
+    // otherwise be misread (a hatched year, layers drawn as they are today). Dec 2, 2026: the page was too wordy.
+    const hatched = y => (v !== "off" && v !== "score" && SCORE.S.ready && !tractYearHasData(v, y) ? ` ${shade(y).trim()}` : "");
+    const photo = m => `Satellite photo: ${monYear(imageryFor(m)[0])}.`;
+    $("ba-before-cap").textContent = `${photo(R.before)}${hatched(by)}${today}`;
+    $("ba-after-cap").textContent = `${photo(R.after)}${hatched(ay)}`;
   }
   // The checklist is rebuilt only when the cards themselves change, so a checkbox keeps focus when it is toggled.
   function renderPicker() {
     const pick = chosen(), full = pick.length >= INSIGHTS.MAX_CARDS;
     const html = R.cards.length ? R.cards.map(c => `<label class="xc"><input type="checkbox" data-card="${c.id}">` +
-        `<span><b>${esc(c.topic)}</b><span>${esc(c.text.length > 150 ? `${c.text.slice(0, 147)}…` : c.text)}</span></span></label>`).join("")
+        `<span><b>${esc(c.topic)}</b><span>${esc(c.viz?.say || c.text)}</span></span></label>`).join("")
       : `<p class="sub-note">No xAI site is in the frame. Pan or zoom out to include one.</p>`;
     if (html !== R.pickerHtml) { $("ex-cards").innerHTML = html; R.pickerHtml = html; }
     $("ex-cards").querySelectorAll("[data-card]").forEach(box => {
@@ -500,7 +539,8 @@
     if (!R.titleEdited) $("ex-title").value = `What changed after xAI came to ${placeName(res.area)}`;
     $("sh-title").textContent = $("ex-title").value.trim() || "Before and after";
     const by = $("ex-by").value.trim();
-    $("sh-meta").textContent = [`${monthLabel(R.before)} compared with ${monthLabel(R.after)}`, generatedAt && `Made ${fmtStamp(generatedAt)}`, by && `Prepared by ${by}`].filter(Boolean).join(" · ");
+    $("sh-meta").textContent = [`${monthLabel(R.before)} → ${monthLabel(R.after)}`, by && `Prepared by ${by}`].filter(Boolean).join(" · ");
+    $("sh-people").innerHTML = peopleLine();
     captions(on);
 
     R.legend = on.length ? on.map(l => ({ id: l.id, html: `<div class="lg"><h4>${esc(labelOf(l))}</h4><ul>${l.legend()}</ul></div>` }))
@@ -515,14 +555,15 @@
     $("sh-notes").innerHTML = notes ? `<p>${esc(notes)}</p>` : "";
 
     const url = viewUrl();
-    $("sh-url").textContent = url;
     $("sh-url").href = url;
     const qr = $("sh-qr");
     qr.innerHTML = "";
     if (window.QRCode) new QRCode(qr, { text: url, width: 84, height: 84, correctLevel: QRCode.CorrectLevel.L });
-    const srcs = [...new Set(pick.map(c => c.source))];
     const extra = $("ex-sources").checked;
-    $("sh-srcline").textContent = `${srcs.length ? `Sources: ${srcs.join("; ")}. ` : ""}Every map layer's source is listed ${extra ? "on the next page and " : ""}at the link. Basemap © Esri, HERE, Garmin, USGS, OpenStreetMap contributors.`;
+    $("sh-srcline").textContent = ["From public records. Lawsuit claims aren't proven until a court decides.",
+      SCORE.S.view === "score" ? "The impact score is a screening tool, not a finding of harm." : "",
+      extra ? "Sources on page 2." : "", generatedAt ? `Made ${generatedAt.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}.` : "",
+      "Photos © Esri, Vantor, Earthstar Geographics. People: U.S. Census, 2020–24."].filter(Boolean).join(" ");
 
     // Optional pages: every source, for legal filings.
     $("frame-2").hidden = !extra;
@@ -730,16 +771,16 @@
     keyBody.hidden = !open;
     if (save) keyStore.set(open ? "1" : "0");
   }
-  // Phones start folded (the map is small); otherwise open, unless the visitor folded it before.
-  const saved = keyStore.get();
-  setKeyOpen(saved === null ? !matchMedia("(max-width: 640px)").matches : saved === "1");
+  // Starts folded to one button, so it doesn't cover the map; it opens if the visitor opened it before.
+  // On phones it is hidden (explore.css): the legends are in More → Layers.
+  setKeyOpen(keyStore.get() === "1");
   keyBtn.addEventListener("click", () => setKeyOpen(!keyEl.classList.contains("is-open"), true));
 
   function renderKey() {
     const on = active();
     keyBtn.querySelector("span").textContent = on.length ? `Map key · ${on.length} on` : "Map key";
     keyBody.innerHTML = (on.length ? on.map(l => {
-      // Neighborhood shading: the color ramp and swatches only (its long note stays in the panel).
+      // Neighborhood colors: the color ramp and swatches only (its long note stays in the panel).
       const items = l.id === "tract" ? `<li class="mk-wide"><div class="tract-legend">${$("tract-legend").innerHTML}</div></li>` : l.legend();
       const name = labelOf(l);
       return `<div class="mk-layer"><div class="mk-row"><h4>${esc(name)}${l.when ? ` <small>${esc(l.when())}</small>` : ""}</h4>` +
