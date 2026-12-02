@@ -1,5 +1,5 @@
 /* =====================================================================================
-   STORY STYLE — the scrolling story (index.html). Loaded after ../ui.css, which holds the
+   STORY STYLE — the scrolling story (story.html). Loaded after ../ui.css, which holds the
    shared tokens (ink, paper, accent, radii, type). Large, readable type; rounded cards over
    the map; the map's own marks stay ink-and-orange.
    ===================================================================================== */
@@ -230,12 +230,17 @@ h2 { font-size: 1.875rem; line-height: 1.15; font-weight: 700; letter-spacing: -
 .cover-type { position: relative; z-index: 1; max-width: 1200px; }
 .cover h1 { margin: 0; font-size: clamp(60px, 12vw, 196px); line-height: 0.84; font-weight: 700; letter-spacing: -0.06em; color: var(--ink); text-shadow: none; }
 .cover .subtitle { margin: 3.5vh 0 0; max-width: 34ch; font-size: clamp(1.125rem, 1.6vw, 1.5rem); line-height: 1.4; color: var(--ink-2); text-shadow: none; }
-.scroll-cue { position: absolute; z-index: 1; right: 5vw; bottom: 9vh; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px;
-  font-weight: 600; font-size: 1rem; color: #fff; background: var(--ink); border-radius: var(--r-pill); text-decoration: none; box-shadow: var(--shadow-card); }
-.scroll-cue:hover { background: #333; }
+/* The way into the map for residents, and the way into the story. */
+.cover-actions { position: absolute; z-index: 1; right: 5vw; bottom: 9vh; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.cover-cta, .scroll-cue { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px;
+  font-weight: 600; font-size: 1rem; border-radius: var(--r-pill); text-decoration: none; box-shadow: var(--shadow-card); }
+.cover-cta { color: var(--accent-ink); background: var(--accent); }
+.cover-cta:hover { filter: brightness(0.92); }
+.scroll-cue { color: var(--ink); background: #fff; }
+.scroll-cue:hover { background: #f1f1f1; }
 .scroll-cue span { animation: drift 2.4s ease-in-out infinite; }
 @media (max-width: 800px) {
-  .scroll-cue { position: relative; right: auto; bottom: auto; align-self: flex-start; margin-top: 24px; }
+  .cover-actions { position: relative; right: auto; bottom: auto; justify-content: flex-start; margin-top: 24px; }
 }
 
 /* ---------- site nav offsets (see ../ui.css) ---------- */

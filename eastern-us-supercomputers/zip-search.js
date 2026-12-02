@@ -1,28 +1,36 @@
 // =====================================================================================
-//  ZIP SEARCH — "see where you live". Loaded after score.js, before map-tool.js.
-//  Shares the inline script's globals (map, xr, XR_SITES, countsAt, tMonth, tYear, setMonth, …).
+//  ZIP SEARCH — "What changed near you?" The front door of the map tool.
+//  Loaded after score.js and insights.js, before map-tool.js. Shares map-core.js's globals
+//  (map, xr, XR_SITES, T, tMonth, setMonth, monthLabel, esc, …).
 //
 //  The lookup runs only on this page, against data/zips.geojson (Census ZIP Code Tabulation Areas).
 //  A resident's ZIP is not sent to a geocoder or any other service (it does go into the page's own share link).
 //
-//  The card leads with the neighborhoods (census tracts) in the ZIP, not one blended ZIP number:
+//  The answer card always compares before xAI (Dec 2023) with today, whatever the map's date:
+//   1. the overall score: the neighborhood's combined burden before xAI (2023, the last year with enough data);
+//   2. how close the xAI sites are;
+//   3. what changed nearby (insights.js: the same cards, rules and wording as the PDF), with what is
+//      in the air and on the ground kept apart from permits and lawsuits, so a filing never reads as harm;
+//   4. the ranked numbers behind it, folded away under "Show the numbers".
+//  It leads with the neighborhoods (census tracts) in the ZIP, not one blended ZIP number:
 //  averaging tracts would assume people are spread evenly across them.
 // =====================================================================================
 const ZIP = (() => {
   const $ = id => document.getElementById(id);
   const form = $("zip-form"), input = $("zip-input"), msg = $("zip-msg"), card = $("zip-card");
-  const NEAR_MI = 10;                                  // sites and records "near you"
+  const NEAR_MI = 5;                                   // closer than this, the card says "near you"
   const KM_MI = 0.621371;
   const SITES = [
-    ["colossus1", "Colossus 1", "data center and turbines, Paul R. Lowry Rd"],
-    ["colossus2", "Colossus 2", "data center, Tulane Rd"],
-    ["southaven", "xAI turbines, Southaven", "the plant that powers Colossus 2"]
+    ["colossus1", "Colossus 1 (data center)"],
+    ["colossus2", "Colossus 2 (data center)"],
+    ["southaven", "xAI gas turbines, Southaven"]
   ];
-  // Inputs measured both before and after xAI arrived: these carry the "after" story while the
-  // health and air models wait for publication.
-  const AFTER_INPUTS = ["no2_satellite", "generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
+  // Measured both before and after xAI arrived, so they can be compared. Permits and lawsuits are not here:
+  // they are a response to the sites, not something in the air, and have their own card.
+  const BOTH = ["no2_satellite", "generation_proximity", "monitor_gap", "absenteeism"];
+  const MARK = { generation_proximity: " *", no2_satellite: " †" };
   const HINT = msg.textContent;
-  let zips = null, loading = null, current = null, outline = null;
+  let zips = null, loading = null, current = null, outline = null, numbersOpen = false, insightsLoaded = false;
 
   const loadZips = () => zips ? Promise.resolve(zips) : (loading ||= fetch(dataUrl("data/zips.geojson"))
     .then(r => { if (!r.ok) throw new Error(`zips: ${r.status}`); return r.json(); })
@@ -44,7 +52,9 @@ const ZIP = (() => {
     }));
     return inside ? 0 : best;
   }
-  const miText = km => (km === 0 ? "inside this ZIP" : `${(km * KM_MI).toFixed(km * KM_MI < 10 ? 1 : 0)} mi away`);
+  const miOf = km => km * KM_MI;
+  const miText = km => (km === 0 ? "in this ZIP" : `${miOf(km).toFixed(miOf(km) < 10 ? 1 : 0)} mi`);
+  const nearestSite = f => SITES.map(([id, name]) => ({ id, name, km: siteKm(XR_SITES[id].ll, f) })).sort((a, b) => a.km - b.km)[0];
 
   // Tracts in the ZIP that have residents, leaving out slivers along the edge.
   const tractsIn = f => f.properties.tracts.filter(([g, zs, ts]) => SCORE.resident(g) && (zs >= 0.05 || (ts ?? 0) >= 0.05));
@@ -56,7 +66,7 @@ const ZIP = (() => {
   }
 
   const num = (x, d) => (x == null ? "" : Math.abs(x) >= 1000 ? Math.round(x).toLocaleString("en-US") : (+(+x).toFixed(d?.unit?.startsWith("%") ? 1 : 2)).toString());
-  // One input in one year across the ZIP's neighborhoods: the range of ranks (one value if only one is measured).
+  // One measure in one year across the ZIP's neighborhoods: the range of ranks (one value if only one is measured).
   const cell = (id, y, gs) => {
     const d = SCORE.S.inputs[id], rs = gs.map(g => SCORE.inputScore(id, y, g)).filter(r => r.measured);
     if (!rs.length) return `<td class="zc-na">${d.years[String(y)] ? "not published for this area" : "not published yet"}</td>`;
@@ -65,86 +75,146 @@ const ZIP = (() => {
     return `<td><b>${lo === hi ? lo : `${lo}–${hi}`}</b><span>${rs.length} neighborhoods</span></td>`;
   };
 
-  // The card's sections, as HTML. `print` leaves out the buttons (for the PDF).
+  // ---------- what changed: the insight cards for this ZIP, before xAI → today ----------
+  const beforeMonth = () => `${SCORE.BEFORE_YEAR}-12`;
+  const todayMonth = () => T.months[T.today];
+  // Each change as a chart: a chip with the change, bars that start at zero, one short caption.
+  // "estimate" stays on cards built on modeled or carried-forward numbers (power plants near homes).
+  const pctW = (v, max) => `${max ? Math.max(1.5, v / max * 100).toFixed(1) : 0}%`;
+  function rowsHtml(v) {
+    const lim = v.limit ? `<s class="vz-lim" style="left:${pctW(v.limit.value, v.max)}"></s>` : "";
+    return `<div class="vz-rows">${v.rows.map(r => `<div class="vz-row${r.before ? " is-before" : ""}">
+      <span class="vz-l">${esc(String(r.label))}${r.note ? `<em>${esc(r.note)}</em>` : ""}</span>
+      <span class="vz-t"><i style="width:${pctW(r.value, v.max)}"></i>${lim}</span><b>${esc(r.show ?? String(r.value))}</b></div>`).join("")}</div>` + limKey(v);
+  }
+  const limKey = v => (v.limit ? `<p class="vz-limkey"><s></s>${esc(v.limit.label)}</p>` : "");
+  function colsHtml(v) {
+    const fmt = x => (x == null ? "no data" : (+x).toFixed(x >= 10 ? 0 : 1));
+    const label = v.cols.map(c => `${c.label}: ${fmt(c.value)}`).join(", ");
+    const lim = v.limit ? `<s class="vz-lim-h" style="bottom:${pctW(v.limit.value, v.max)}"></s>` : "";
+    return `<div class="vz-cols" role="img" aria-label="${esc(label)}" style="--n:${v.cols.length}">${v.cols.map(c => `<div class="vz-col${c.before ? " is-before" : ""}${c.partial ? " is-partial" : ""}${c.high ? " is-high" : ""}${c.value == null ? " is-gap" : ""}" title="${esc(`${c.label}: ${fmt(c.value)}`)}">
+      <span class="vz-bar">${c.value != null ? `<i style="height:${pctW(c.value, v.max)}"></i>` : ""}${lim}</span><span class="vz-x">${esc(c.label)}</span></div>`).join("")}</div>` + limKey(v);
+  }
+  // Monthly strips, one per site, on one scale, each in its own box with its own name and years, so a title
+  // can't be read as belonging to the chart above it. The dashed line is 1× (the same as the area around the site).
+  function seriesHtml(v) {
+    const months = v.series[0].cols.map(c => c.month), n = months.length;
+    const years = `<div class="vz-years" aria-hidden="true">${months.map((m, i) => (m.endsWith("-01") ? `<span style="left:${(i / n * 100).toFixed(2)}%">${m.slice(0, 4)}</span>` : "")).join("")}</div>`;
+    return v.series.map(sr => {
+      const label = sr.cols.map(c => `${monthLabel(c.month)}: ${c.value == null ? "no data" : `${c.value.toFixed(1)}×`}`).join(", ");
+      return `<figure class="vz-s"><figcaption class="vz-sl"><span>${esc(sr.label)}</span><b>${esc(sr.change)}</b></figcaption>
+        <div class="vz-cols vz-thin" role="img" aria-label="${esc(`${sr.label}, by month: ${label}`)}" style="--n:${n}">${sr.cols.map(c =>
+          `<div class="vz-col${c.after ? "" : " is-before"}${c.value == null ? " is-gap" : ""}" title="${esc(`${monthLabel(c.month)}: ${c.value == null ? "no data" : `${c.value.toFixed(2)}×`}`)}"><span class="vz-bar">${c.value != null ? `<i style="height:${pctW(c.value, v.max)}"></i>` : ""}</span></div>`).join("")}
+          <span class="vz-one" style="bottom:${pctW(1, v.max)}" aria-hidden="true"></span></div>${years}</figure>`;
+    }).join("") + (v.key ? `<p class="vz-limkey vz-onekey"><s></s>${esc(v.key)}</p>` : "");
+  }
+  // ---------- "Learn more": the longer explanation of a card, in a popup ----------
+  // Cards stay short (a chart and one sentence); what it is, why it matters, the exact numbers and the caveats
+  // open in the shared popup (map-core.js infoDialog). MORE holds the text for the cards on screen, keyed by card id.
+  const MORE = {};
+  function openMore(id) {
+    const m = MORE[id];
+    if (!m) return;
+    infoDialog(`<h3 id="info-title">${esc(m.title)}</h3>` +
+      m.more.map(([lead, text]) => `<p><b>${esc(lead)}.</b> ${esc(text)}</p>`).join("") +
+      (m.source ? `<p class="zp-src">From: ${esc(m.source)}</p>` : ""));
+  }
+  const moreBtn = (id, title, more, source) => {
+    MORE[id] = { title, more, source };
+    return `<button class="linklike zc-learn" type="button" data-more="${esc(id)}">Learn more</button>`;
+  };
+
+  const insightHtml = (c, { topic = true } = {}) => {
+    const v = c.viz, est = c.status === "estimated" ? ' <span class="zc-est">estimate</span>' : "";
+    const head = (topic || v?.chip) ? `<header>${topic ? `<h4>${esc(c.topic)}${est}</h4>` : "<span></span>"}${v?.chip ? `<span class="zc-chip${v.tone ? ` is-${v.tone}` : ""}">${esc(v.chip)}</span>` : ""}</header>` : "";
+    if (!v) return `<article class="zc-ins">${head}<p>${esc(c.text)}</p></article>`;
+    const learn = v.more?.length ? moreBtn(c.id, c.topic, v.more, c.source) : "";
+    return `<article class="zc-ins">${head}${v.rows?.length ? rowsHtml(v) : ""}${v.cols?.length ? colsHtml(v) : ""}${v.series?.length ? seriesHtml(v) : ""}` +
+      (v.say || learn ? `<p class="vz-cap">${esc(v.say || "")} ${learn}</p>` : "") + `</article>`;
+  };
+  function insights(f) {
+    const near = nearestSite(f), z = f.properties.zip;
+    const areaName = miOf(near.km) <= NEAR_MI ? `in and around ZIP ${z}` : `between ZIP ${z} and ${near.name}`;
+    const { cards } = INSIGHTS.build({ bounds: frame(), before: beforeMonth(), after: todayMonth(), on: new Set(), areaName });
+    return { near, exposures: cards.filter(c => c.id !== "legal"), responses: cards.filter(c => c.id === "legal") };
+  }
+
+  // The card's sections, as HTML. `print` (the PDF's sources page) leaves out the buttons and the insight
+  // cards, which are already on the PDF's first page.
+  // The overall score, first: the 2023 combined burden of the neighborhood (census tract) where most of the
+  // ZIP's residents live, out of 100, and the share of neighborhoods in the two counties it beats.
+  function overall(f, print) {
+    const y = SCORE.BEFORE_YEAR, t = SCORE.tractScore(mainTract(f), y);
+    const shown = SCORE.S.view === "score";
+    const all = Object.keys(SCORE.S.meta.tracts).filter(SCORE.resident).map(g => SCORE.tractScore(g, y)?.score).filter(x => x != null);
+    const share = t?.score != null ? Math.round(all.filter(x => x < t.score).length / all.length * 100) : null;
+    const chip = share == null ? "" : share >= 75 ? '<span class="zc-chip is-high">Among the hardest hit</span>'
+      : share < 25 ? '<span class="zc-chip is-ok">Better off than most</span>' : "";
+    const learn = print ? "" : moreBtn("score", "Impact score", [
+      ["What it is", `Health, pollution, power plants, noise and income, put together into one rank. ${t?.score != null ? `${Math.round(t.score)} means this area was harder hit than ${Math.round(t.score)}% of neighborhoods` : "A score of 80 means harder hit than 80% of neighborhoods"} in Shelby and DeSoto counties that year.`],
+      ["Which area", "The part of this ZIP where the most people live (one census tract). Averaging the whole ZIP would hide the hardest-hit blocks."],
+      ["Why " + y, `Newer health numbers aren't published yet, so ${y} is the latest year with enough data for a score. That's also the last full year before xAI arrived.`],
+      ["Keep in mind", "Click any neighborhood on the map to see what goes into its score. The weights can be changed under More layers & method."]
+    ], "CDC, EPA, NASA, U.S. Energy Information Administration, U.S. DOT, U.S. Census Bureau, state education departments");
+    return `<h3>Impact score${chip ? ` ${chip}` : ""}</h3>` +
+      (share != null
+        ? `<p class="zc-big"><b style="--c:rgb(${SCORE.heatRgb(t.score).join(",")})">${Math.round(t.score)}<small>of 100</small></b><span>Harder hit than <strong>${share}%</strong> of neighborhoods around here in ${y}, before xAI arrived. ${learn}</span></p>`
+        : `<p class="zc-note">Not enough ${y} data for a score here.</p>`) +
+      (print ? "" : `<button class="linklike zc-link" type="button" data-zc-shade="${shown ? "off" : "score"}">${shown ? "Hide it from the map" : "Show it on the map →"}</button>`);
+  }
+
   function sections(f, { print = false } = {}) {
-    const p = f.properties, y = tYear(), month = monthLabel(tMonth());
     const out = [];
-    const where = p.counties.length ? p.counties.join(" and ") : "outside Shelby and DeSoto counties";
-    out.push(`<p class="zc-sub">${esc(where)}${p.pop2020 ? ` · ${p.pop2020.toLocaleString("en-US")} residents (2020 census)` : ""}</p>`);
+    const inTr = tractsIn(f);                       // none outside Shelby and DeSoto: no neighborhood data
 
-    // How far from the xAI sites
-    const dist = SITES.map(([id, name, sub]) => ({ id, name, sub, km: siteKm(XR_SITES[id].ll, f) }));
-    out.push(`<h3>How far from the xAI sites</h3><ul class="zc-dist">${dist.map(s =>
-      `<li${s.km === 0 ? ' class="in"' : ""}><span><b>${esc(s.name)}</b><em>${esc(s.sub)}</em></span><strong>${miText(s.km)}</strong></li>`).join("")}</ul>
-      <p class="zc-note">Straight-line distance from the nearest part of this ZIP area.</p>`);
+    // 1. The overall score
+    if (inTr.length) out.push(overall(f, print));
 
-    // Turbines on record at nearby sites, as of the timeline date
-    const near = dist.filter(s => s.km * KM_MI <= NEAR_MI).map(s => s.id);
-    const counts = ["southaven", "colossus1"].filter(s => near.includes(s)).map(site => {
-      const { upto, inventory, report } = countsAt(site);
-      const head = site === "southaven" ? inventory || report : upto.at(-1);
-      return head && `<li><b>${esc(XR_SITES[site].name)}</b>: ${esc(head.label)} <span class="zc-st">${esc(STATUS_LABEL[head.status] || head.status)} · ${esc(fmtDate(head.date))}</span></li>`;
-    }).filter(Boolean);
-    const firstRetire = xr.milestones[0]?.date;
-    const retireNote = near.includes("southaven") && countsAt("southaven").inventory && firstRetire && xrEnd() >= dateKey(firstRetire)
-      ? `<p class="zc-note">Southaven's inventory counts units added. Retirements began ${esc(fmtDate(firstRetire))}; how many are still running is not yet transcribed from the order.</p>` : "";
-    if (near.length) {
-      out.push(`<h3>Turbines on record nearby, ${month}</h3>` +
-        (counts.length ? `<ul class="zc-list">${counts.join("")}</ul>${retireNote}` : `<p class="zc-note">No turbines on record yet at this date.</p>`));
+    // 2. How close xAI is (straight line from the nearest edge of the ZIP area)
+    const dist = SITES.map(([id, name]) => ({ id, name, km: siteKm(XR_SITES[id].ll, f) }));
+    out.push(`<h3>How close xAI is</h3><ul class="zc-dist">${dist.map(s =>
+      `<li${s.km === 0 ? ' class="in"' : ""}><b>${esc(s.name)}</b><strong>${miText(s.km)}</strong></li>`).join("")}</ul>`);
+
+    // 3. What changed, before xAI → today
+    if (!print) {
+      const { near, exposures, responses } = insights(f);
+      const far = miOf(near.km) > NEAR_MI;
+      out.push(`<h3>${far ? `What changed near ${esc(near.name)}` : "What changed since 2023"}</h3>` +
+        (exposures.length ? exposures.map(c => insightHtml(c)).join("") : `<p class="zc-note">Nothing on record to compare.</p>`) +
+        `<p class="zc-note">Newer health numbers aren't out yet.</p>` +
+        (insightsLoaded ? "" : `<p class="zc-note">Loading…</p>`));
+      if (responses.length) {
+        out.push(`<h3>Permits and lawsuits</h3>` + responses.map(c => insightHtml(c, { topic: false })).join("") +
+          `<button class="linklike zc-link" type="button" data-zc-group="g-legal">See every filing →</button>`);
+      }
     }
 
-    // Cumulative impact
-    const inTr = tractsIn(f);
-    if (!inTr.length) {
-      out.push(`<h3>Cumulative impact</h3><p class="zc-note">This ZIP is outside Shelby County, TN and DeSoto County, MS, where the map has neighborhood data. Distances above still apply.</p>`);
-      return out.join("");
-    }
-    const main = mainTract(f), mt = SCORE.S.meta.tracts[main];
-    const ts = inTr.map(([g]) => SCORE.tractScore(g, y));
-    const scoredVals = ts.filter(t => t.score != null).map(t => t.score);
-    const t = SCORE.tractScore(main, y);
-    const partOut = p.in_area < 0.95 ? `<p class="zc-note">About ${Math.round((1 - p.in_area) * 100)}% of this ZIP is outside Shelby and DeSoto counties; that part has no neighborhood data.</p>` : "";
-    let lead;
-    if (t.score != null) {
-      lead = `<p class="zc-big"><b style="--c:rgb(${SCORE.heatRgb(t.score).join(",")})">${Math.round(t.score)}</b><span>in ${esc(mt.name)}, where most of this ZIP's residents live. 0 = least burdened, 100 = most, among all neighborhoods in the two counties, 2019–2026. Based on ${Math.round(t.coverage * 100)}% of the weighted data.</span></p>` +
-        (inTr.length > 1 ? `<p class="zc-note">${scoredVals.length} of ${inTr.length} neighborhoods in this ZIP have a score for ${y}${scoredVals.length > 1 ? `, from ${Math.round(Math.min(...scoredVals))} to ${Math.round(Math.max(...scoredVals))}` : ""}.</p>` : "");
-    } else {
-      const last = SCORE.lastScoredYear(main, y - 1);
-      const lastAll = last ? inTr.map(([g]) => SCORE.tractScore(g, last.year)?.score).filter(x => x != null).map(Math.round) : [];
-      const range = lastAll.length > 1 && Math.min(...lastAll) !== Math.max(...lastAll) ? ` (${lastAll.length} neighborhoods in this ZIP: ${Math.min(...lastAll)} to ${Math.max(...lastAll)})` : "";
-      lead = `<p class="zc-gap"><b>No score for ${y}.</b> Only ${Math.round(t.coverage * 100)}% of the weighted data exists for ${y}, and a score needs half. Health and modeled air data have not been published past 2023. Nothing is filled in.` +
-        (last ? ` Latest score for ${esc(mt.name)}, where most residents live: <b>${Math.round(last.score)}</b> in ${last.year}${range}.` : "") + `</p>` +
-        (last && !print ? `<button class="btn zc-btn" type="button" data-zc-year="${last.year}">Show ${last.year} on the map</button>` : "");
-    }
-    out.push(`<h3>Cumulative impact, ${y}</h3>${lead}${partOut}`);
-
-    // Before and after xAI, for what was measured in both periods
-    const before = SCORE.BEFORE_YEAR, after = y > before ? y : +T.months[T.today].slice(0, 4);
-    const gs = inTr.map(([g]) => g);
-    const rows = AFTER_INPUTS.filter(id => SCORE.S.inputs[id]).map(id =>
-      `<tr><th>${esc(SCORE.S.inputs[id].label)}${id === "generation_proximity" ? " *" : id === "no2_satellite" ? " †" : ""}</th>${cell(id, before, gs)}${cell(id, after, gs)}</tr>`).join("");
-    out.push(`<h3>Before and after xAI</h3>
-      <table class="zc-table"><thead><tr><th>In this ZIP's neighborhoods</th><th>${before}<span>before</span></th><th>${after}<span>after</span></th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="zc-note">Rank 0–100, where 100 is the most burdened neighborhood-year in the two counties; a range covers the neighborhoods in this ZIP. These inputs exist both before and after xAI arrived.</p>
-      <p class="zc-note">* Not a direct count. Power plants after 2025 use EIA's 2025 data (the latest), and xAI turbines use the latest record at each site, with a permit counted as its permitted units.</p>
-      ${SCORE.S.inputs.no2_satellite ? `<p class="zc-note">† Measured from space over the whole column of air, not at ground level, and it cannot tell sources apart: near Southaven, TVA's gas plant sits close to xAI's turbines.${after === 2026 ? " 2026 covers January to September only and runs lower than a full year." : ""}</p>` : ""}`);
-
-    // Legal record about nearby sites
-    const evs = xr.events.filter(e => e.site && near.includes(e.site) && dateKey(e.date) <= xrEnd());
-    if (near.length) {
-      out.push(`<h3>Permits and legal actions nearby</h3><p class="zc-note">${evs.length ? `${evs.length} on record about sites within ${NEAR_MI} mi, through ${month}.` : `None on record about sites within ${NEAR_MI} mi by ${month}.`}</p>` +
-        (evs.length && !print ? `<button class="btn zc-btn" type="button" data-zc-group="g-legal">See them under Legal activity</button>` : ""));
-    }
+    // 4. The ranked numbers, folded away
+    if (!inTr.length) return out.join("");
+    const before = SCORE.BEFORE_YEAR, after = +todayMonth().slice(0, 4), gs = inTr.map(([g]) => g);
+    const partial = SCORE.S.inputs.no2_satellite && /^PARTIAL/i.test(SCORE.S.inputs.no2_satellite.basis?.[after] || "");
+    const rows = BOTH.filter(id => SCORE.S.inputs[id]).map(id =>
+      `<tr><th>${esc(SCORE.S.inputs[id].label)}${MARK[id] || ""}</th>${cell(id, before, gs)}${cell(id, after, gs)}</tr>`).join("");
+    const table = `<table class="zc-table"><thead><tr><th>Rank, 0–100</th><th>${before}</th><th>${after}</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="zc-note">100 is the most burdened in Shelby and DeSoto counties. * An estimate: plants and turbines within 5 miles, using EIA's 2025 plants after 2025 and the latest record (or permit) at each xAI site. † Measured from space; it can't tell sources apart.${partial ? ` ${after} is a partial year.` : ""}</p>`;
+    out.push(print ? `<h3>Before and after xAI</h3>${table}`
+      : `<details class="zc-more" id="zc-numbers"${numbersOpen ? " open" : ""}><summary>Show the numbers</summary>${table}</details>`);
     return out.join("");
   }
 
+  const TODO = `<h3>What you can do</h3><ul class="zc-do">
+      <li>Check the air each day at <a href="https://www.airnow.gov/" target="_blank" rel="noopener">AirNow.gov</a>. On orange or red days, take it easy outside.</li>
+      <li>On bad air days, keep the windows shut. A HEPA air purifier helps.</li>
+      <li>If someone in your home has asthma, keep their inhaler close.</li>
+      <li>Smell smoke or hear loud noise? Write down when, and report it: Shelby County Health Department in Tennessee, MDEQ in Mississippi.</li>
+    </ul>`;
   function render() {
     if (!current) return;
-    if (!SCORE.S.ready) { card.innerHTML = `<header class="zc-head"><h2>ZIP ${esc(current.properties.zip)}</h2></header><p class="zc-note">Loading neighborhood data…</p>`; return; }
-    card.innerHTML = `<header class="zc-head"><h2>ZIP ${esc(current.properties.zip)}</h2><button class="zc-close" type="button" aria-label="Clear ZIP ${esc(current.properties.zip)}">×</button></header>` +
-      sections(current) +
-      `<p class="zc-note">ZIP areas are the Census Bureau's ZIP Code Tabulation Areas (2020), which approximate ZIP codes. A screening tool from public data, not a finding.</p>
-      <div class="zc-actions"><button class="btn" type="button" data-zc-fit>Show my ZIP on the map</button></div>`;
+    const z = esc(current.properties.zip);
+    const head = `<header class="zc-head"><h2>ZIP ${z}</h2><button class="zc-close" type="button" aria-label="Clear ZIP ${z}">×</button></header>`;
+    if (!SCORE.S.ready || !xr.ready) { card.innerHTML = `${head}<p class="zc-note">Loading neighborhood data…</p>`; return; }
+    card.innerHTML = head + sections(current) + TODO +
+      `<p class="zc-foot">From public records. <button class="linklike" type="button" data-zc-tab="tab-sources">Sources</button> · <button class="linklike" type="button" data-zc-share>Copy link</button></p>`;
   }
 
   function drawOutline(f) {
@@ -165,11 +235,11 @@ const ZIP = (() => {
   };
 
   const say = t => { msg.textContent = t; };
-  async function search(raw, { fly = true } = {}) {
+  async function search(raw, { fly = true, focus = false } = {}) {
     const z = String(raw ?? "").trim();
     if (!/^\d{5}$/.test(z)) { say("Enter a 5-digit ZIP code, like 38109."); input.setAttribute("aria-invalid", "true"); return false; }
     input.removeAttribute("aria-invalid");
-    say("Looking up…");
+    say("");
     try { await loadZips(); } catch (e) { say("ZIP areas could not be loaded. Please try again."); return false; }
     const f = zips.get(z);
     if (!f) {
@@ -178,14 +248,18 @@ const ZIP = (() => {
       return false;
     }
     current = f;
+    numbersOpen = false;
     input.value = z;
     drawOutline(f);
-    if (fly) fit();
-    if (SCORE.S.view === "off") SCORE.setView("score");
     render();
     card.hidden = false;
-    say(`Showing ZIP ${z}. Details are in the panel${matchMedia("(max-width: 640px)").matches ? " below the map" : ""}.`);
+    say("");
+    if (!insightsLoaded) INSIGHTS.load().then(() => { insightsLoaded = true; render(); });
+    // First, so the phone sheet is open before the map frames the ZIP in the space left above it.
     document.dispatchEvent(new CustomEvent("zip:change", { detail: { zip: z } }));
+    if (fly) fit();
+    if (focus) card.focus({ preventScroll: true });
+    requestAnimationFrame(() => card.scrollIntoView({ block: "start", behavior: focus ? "smooth" : "auto" }));
     return true;
   }
   function clear() {
@@ -197,28 +271,39 @@ const ZIP = (() => {
     document.dispatchEvent(new CustomEvent("zip:change", { detail: { zip: null } }));
   }
 
-  form.addEventListener("submit", e => { e.preventDefault(); search(input.value); });
+  form.addEventListener("submit", e => { e.preventDefault(); search(input.value, { focus: true }); });
+  // Neighborhood buttons: for people who don't know their ZIP or what to look up.
+  document.querySelectorAll(".hoods [data-zip]").forEach(b => b.addEventListener("click", () => search(b.dataset.zip, { focus: true })));
+  card.addEventListener("toggle", e => { if (e.target.id === "zc-numbers") numbersOpen = e.target.open; }, true);
   card.addEventListener("click", e => {
     if (e.target.closest(".zc-close")) return clear(), input.focus();
-    if (e.target.closest("[data-zc-fit]")) return fit();
-    const yb = e.target.closest("[data-zc-year]");
-    if (yb) return setMonth(`${yb.dataset.zcYear}-12`);
+    if (e.target.closest("[data-zc-share]")) return $("copy-link").click();
+    const lm = e.target.closest("[data-more]");
+    if (lm) return openMore(lm.dataset.more);
+    const sb = e.target.closest("[data-zc-shade]");
+    if (sb) { SCORE.setView(sb.dataset.zcShade); window.panelUI?.showMap(); return; }
+    const tb = e.target.closest("[data-zc-tab]");
+    if (tb) return window.panelUI?.show(tb.dataset.zcTab);
     const gb = e.target.closest("[data-zc-group]");
-    if (gb && typeof openLayerGroup === "function") { $("xr-list-wrap").open = true; openLayerGroup(gb.dataset.zcGroup); }
+    if (gb) {
+      // The list holds what the filings layer shows through the map's date: switch it on, at today.
+      const dt = $("toggle-decisions");
+      if (!dt.checked) { dt.checked = true; dt.dispatchEvent(new Event("change", { bubbles: true })); }
+      if (T.i !== T.today) setMonth(T.today);
+      $("xr-list-wrap").open = true;
+      window.panelUI?.openGroup(gb.dataset.zcGroup);
+    }
   });
-  ["time:change", "score:change", "score:ready"].forEach(ev => document.addEventListener(ev, render));
+  // The answer compares before xAI with today whatever the map's date, so only the data and weights re-render it.
+  ["score:change", "score:ready", "xr:ready"].forEach(ev => document.addEventListener(ev, render));
 
-  // The search box sits in the sidebar on wide screens and floats over the map on phones.
-  const phone = matchMedia("(max-width: 640px)");
-  const place = () => (phone.matches ? $("zip-float") : $("zip-slot")).appendChild(form);
-  phone.addEventListener("change", place);
-  place();
-
-  // The ZIP area and its nearest xAI site, for framing (the PDF page starts here).
-  const frame = () => {
+  // The ZIP area and its nearest xAI site, for framing (the answer's cards and the PDF page start here).
+  function frame() {
     if (!current) return null;
     const near = SITES.map(([id]) => XR_SITES[id].ll).sort((a, c) => siteKm(a, current) - siteKm(c, current))[0];
     return L.geoJSON(current).getBounds().extend(near).pad(0.08);
-  };
-  return { search, clear, frame, get current() { return current?.properties.zip || null; }, sections: () => (current ? sections(current, { print: true }) : "") };
+  }
+  return { search, clear, frame, get current() { return current?.properties.zip || null; }, sections: () => (current ? sections(current, { print: true }) : ""),
+    // The ZIP's neighborhoods, each with the share of its people who live inside the ZIP (for the PDF's "who lives here").
+    tracts: () => (current ? tractsIn(current).map(([g, zs, ts]) => [g, ts ?? zs]) : []) };
 })();

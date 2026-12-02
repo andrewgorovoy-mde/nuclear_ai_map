@@ -4,64 +4,421 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Counter Map</title>
-<meta name="description" content="A scrolling story: Oak Ridge and the Manhattan Project as precedent for xAI's Colossus and the AI build-out in the Tennessee Valley.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffffff'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%2356a8ff' fill-opacity='.35'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23141414'/%3E%3C/svg%3E">
+<meta name="description" content="What changed near you since xAI arrived? Enter a ZIP code to see what changed around xAI's data centers and gas turbines in Memphis and Southaven.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%231d4ed8' fill-opacity='.2'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%231d4ed8'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="ui.css?v=2026-11-27a">
-<link rel="stylesheet" href="story/story.css?v=2026-11-17a">
+<!-- Our own files carry no ?v= strings: the server tells browsers to check for a newer copy every time
+     (vercel.json; tools/devserver.py locally). Data files still carry DATA_VERSION (map-core.js). -->
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="explore.css">
 </head>
-<body>
-<a class="skip-link" href="#story-start">Skip to the story</a>
+<body data-sheet="peek" data-view="home">
+<a class="skip-link" href="#panel">Skip to your neighborhood</a>
 <nav class="site-nav" aria-label="Site">
   <a class="brand" href="./">The Counter Map</a>
-  <ul>
-    <li><a href="./" aria-current="page">Story</a></li>
-    <li><a href="explore.html">Map</a></li>
-  </ul>
 </nav>
-<header class="cover" id="cover">
-  <canvas id="life" aria-hidden="true"></canvas>
-  <div class="cover-type">
-    <h1 id="story-title"></h1>
-    <p id="story-subtitle" class="subtitle"></p>
-  </div>
-  <a class="scroll-cue" href="#story-start">Scroll to begin <span aria-hidden="true">↓</span></a>
-</header>
-<div class="story" id="story-start" tabindex="-1">
-  <main class="text">
-    <div id="chapters"></div>
-    <footer class="colophon">
-      <p>Sources: U.S. DOE, ORNL, Y-12, NPS Manhattan Project NHP, Atomic Heritage Foundation, Tennessee Encyclopedia, ATSDR, EPA, TVA, EIA, HIFLD, OpenStreetMap (ODbL), court filings and news reporting on xAI. Approximate geometry is labeled.</p>
-      <p><a href="explore.html">Open the full map →</a></p>
-    </footer>
-  </main>
-  <aside class="stage" aria-label="Map that follows the story">
-    <div id="map" aria-label="Map that follows the story"></div>
-    <div class="hud" aria-live="polite">
-      <div class="hud-top"><span id="hud-num"></span><span id="hud-title"></span></div>
-      <div class="hud-line">
-        <span id="hud-from"></span>
-        <span class="hud-track"><span id="hud-fill"></span><span id="hud-knob"></span></span>
-        <span id="hud-to"></span>
+<main id="map" aria-label="Map of the xAI sites in Memphis and Southaven"></main>
+
+<aside class="panel" id="panel" aria-label="Your neighborhood and map tools">
+  <button class="sheet-handle" type="button" id="sheet-handle" aria-expanded="false"><span id="sheet-handle-text">What changed near you since xAI arrived?</span></button>
+
+  <!-- ============ HOME: one question, then the answer for that place ============ -->
+  <div class="home" id="home">
+    <header class="panel-head">
+      <h1>What changed near you since xAI arrived?</h1>
+      <div class="zip-slot" id="zip-slot">
+        <form class="zip-search" id="zip-form" role="search" novalidate>
+          <label for="zip-input">Your ZIP code</label>
+          <div class="zip-row">
+            <input id="zip-input" name="zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" placeholder="e.g. 38109" aria-describedby="zip-msg">
+            <button class="btn btn-primary" type="submit">Show</button>
+          </div>
+          <p class="zip-msg" id="zip-msg" aria-live="polite"></p>
+        </form>
       </div>
-      <div id="hud-now" class="hud-now"></div>
+      <div class="hoods" role="group" aria-labelledby="hoods-label">
+        <p class="hoods-label" id="hoods-label">Or pick a neighborhood</p>
+        <button class="pill" type="button" data-zip="38109">Boxtown &amp; Westwood</button>
+        <button class="pill" type="button" data-zip="38116">Whitehaven</button>
+        <button class="pill" type="button" data-zip="38671">Southaven</button>
+      </div>
+    </header>
+    <section class="zip-card" id="zip-card" aria-label="Your area" tabindex="-1" hidden></section>
+  </div>
+
+  <!-- ============ MORE: every layer, the method, notes and sources ============ -->
+  <div class="more-view" id="more-view" hidden>
+    <div class="more-head">
+      <button class="linklike more-back" type="button" data-view="home">← Back to your neighborhood</button>
+      <h2>More layers and method</h2>
+      <label class="layer-toggle"><input type="checkbox" id="toggle-timeline"><span class="lt-text">Full timeline, 2019–2026</span></label>
+      <div class="goto" role="group" aria-label="Map view">
+        <button class="pill" type="button" id="zoom-xai">Memphis &amp; Southaven</button>
+        <button class="pill" type="button" id="reset">Whole TVA area</button>
+        <button class="pill" type="button" id="copy-link">Share this view</button>
+      </div>
     </div>
-    <div id="interlude" class="interlude" hidden aria-live="off">
-      <div class="il-grid"></div>
-      <div class="il-year" id="il-year"></div>
-      <ol class="il-list" id="il-list"></ol>
-      <div class="il-chip"><span id="il-chip-n"></span><em>transistors on a single chip</em></div>
+
+  <div class="tabs" role="tablist" aria-label="Map tool sections">
+    <button class="tab" type="button" role="tab" id="tab-layers" aria-controls="tp-layers" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/></svg><span>Layers</span></button>
+    <button class="tab" type="button" role="tab" id="tab-method" aria-controls="tp-method" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Method</span></button>
+    <button class="tab" type="button" role="tab" id="tab-notes" aria-controls="tp-notes" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg><span>Notes</span></button>
+    <button class="tab" type="button" role="tab" id="tab-sources" aria-controls="tp-sources" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M9 8h6M9 12h6"/></svg><span>Sources</span></button>
+  </div>
+
+  <div class="panel-body" id="panel-body">
+
+  <!-- ============ LAYERS: everything on the map, in the score's order ============ -->
+  <section class="tp" role="tabpanel" id="tp-layers" aria-labelledby="tab-layers" tabindex="-1">
+    <!-- Impact score: the combined score colors the neighborhoods (census tracts). Every layer is a toggle; the
+         neighborhood measures share the map's color, so switching one on switches the others off (score.js). -->
+    <div class="card shade-card" id="g-shade">
+      <label class="layer-toggle"><input type="checkbox" class="shade-toggle" id="score-on" data-view="score"><span class="lt-text">Impact score <span class="shade-year">· <b id="tract-year-out">2023</b></span></span></label>
+      <div id="tract-legend" class="tract-legend"></div>
+      <p class="sub-note" id="tract-note"></p>
+      <p class="shade-more"><button class="linklike" type="button" data-tab="tab-method">Change the weighting →</button></p>
     </div>
-    <div id="testimony" class="testimony" hidden role="dialog" aria-label="Testimony" tabindex="-1"></div>
-    <ol id="stack" class="stack" aria-label="Layers of the story"></ol>
-    <pre id="debug" class="debug" hidden></pre>
+
+    <details class="more" id="g-health">
+      <summary>Health<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <div class="shades" data-cat="health"></div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-schools"><span class="lt-text">Schools</span></label>
+      </div>
+    </details>
+
+    <details class="more" id="g-air">
+      <summary>Air pollution<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <div class="shades" data-cat="air"></div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-monitors"><span class="lt-text">EPA air monitors, Memphis</span></label>
+        <div class="sub-legend" id="monitors-legend" hidden>
+          <span><i class="mon mon--ok"></i>Complete year</span><span><i class="mon mon--part"></i>Incomplete year</span><span><i class="mon mon--none"></i>Not measuring that year</span>
+        </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-purpleair"><span class="lt-text">Community air sensors (PurpleAir)</span></label>
+        <div class="sub-legend" id="purpleair-legend" hidden>
+          <span><i class="pa pa--val">8.2</i>Monthly mean, µg/m³, EPA-corrected</span><span><i class="pa pa--part">–</i>Too few days that month</span><span><i class="pa pa--none"></i>No readings</span>
+        </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-air"><span class="lt-text">Air-quality monitors, TVA area (2025)</span></label>
+        <div id="air-opts" hidden>
+          <select class="sub-select" id="air-var" aria-label="Air pollutant">
+            <option value="pm">PM2.5, annual mean (µg/m³)</option>
+            <option value="o3">Ozone, 4th-highest 8-hour (ppb)</option>
+          </select>
+          <div class="sub-legend">
+            <span><span class="key key-aq" style="display:inline-block;vertical-align:-2px;margin-right:5px"></span>Meets standard</span>
+            <span><span class="key key-aq near" style="display:inline-block;vertical-align:-2px;margin-right:5px"></span>Within 10%</span>
+            <span><span class="key key-aq over" style="display:inline-block;vertical-align:-2px;margin-right:5px"></span>▲ Above standard</span>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="more" id="g-noise">
+      <summary>Noise<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <div class="shades" data-cat="noise"></div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-noise"><span class="lt-text">Traffic noise (not turbines)</span></label>
+        <div class="sub-legend" id="noise-legend" hidden>
+          <span><i style="background:#ffc107"></i>45</span><span><i style="background:#ff8000"></i>50</span><span><i style="background:#ff0000"></i>55</span>
+          <span><i style="background:#ff3399"></i>60</span><span><i style="background:#a300cc"></i>70</span><span><i style="background:#5200cc"></i>80</span>
+          <span><i style="background:#0000ff"></i>90+ dBA, 24-hour average</span>
+        </div>
+      </div>
+    </details>
+
+    <details class="more" id="g-infra">
+      <summary>Power plants and turbines<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <div class="shades" data-cat="infrastructure"></div>
+        <div id="xai-group">
+          <label class="layer-toggle"><input type="checkbox" id="toggle-xai" checked><span class="lt-text">xAI sites and turbines</span></label>
+          <ul class="subgrid">
+            <li><span class="key key-dc"></span>Data center</li>
+            <li><svg class="shape" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 1.5 L19 18 H1 Z" style="fill:var(--g-gas);stroke:var(--colossus);stroke-width:2.5px"/></svg>Off-grid gas turbines</li>
+            <li class="wide"><span class="key key-xlink"></span>Turbines → data center they power (schematic)</li>
+          </ul>
+        </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-counts" checked><span class="lt-text">Turbine counts</span></label>
+        <p class="xr-readout" id="xr-readout"></p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-c3"><span class="lt-text">Colossus 3 (planned, alleged)</span></label>
+        <div id="plants-group">
+          <label class="layer-toggle"><input type="checkbox" id="toggle-plants" checked><span class="lt-text">Power plants</span></label>
+          <ul class="subgrid types" id="plant-types"></ul>
+        </div>
+        <div id="lines-group">
+          <label class="layer-toggle"><input type="checkbox" id="toggle-lines"><span class="lt-text">Powerlines</span></label>
+          <ul class="subgrid">
+            <li><span class="key key-v key-v500"></span>500 kV</li>
+            <li><span class="key key-v key-v230"></span>230 kV</li>
+            <li><span class="key key-v key-v161"></span>100–161 kV</li>
+            <li><span class="key key-v key-vlow"></span>69 kV and below</li>
+            <li><span class="key key-v key-vna"></span>Not listed</li>
+          </ul>
+        </div>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-substations"><span class="lt-text">Substations</span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-tva"><span class="lt-text">TVA service area</span></label>
+      </div>
+    </details>
+
+    <details class="more" id="g-income">
+      <summary>Income and poverty<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <div class="shades" data-cat="income"></div>
+        <label class="field">Counties across the TVA area
+          <select id="county-var">
+            <option value="">Off</option>
+            <option value="dens">Population density</option>
+            <option value="inc">Median household income</option>
+            <option value="pov">Poverty rate</option>
+          </select>
+        </label>
+        <div class="seq-legend" id="county-legend" hidden></div>
+        <div id="bg-group">
+          <label class="field">Block groups near the xAI sites
+            <select id="bg-var">
+              <option value="">Off</option>
+              <option value="black_pct">Black residents (non-Hispanic), %</option>
+              <option value="inc">Median household income</option>
+              <option value="pov_pct">Poverty rate</option>
+            </select>
+          </label>
+          <div class="seq-legend" id="bg-legend" hidden></div>
+          <p class="sub-note" id="bg-note" hidden>Survey estimates, 2020–2024.</p>
+        </div>
+      </div>
+    </details>
+
+    <details class="more" id="g-legal">
+      <summary>Legal activity<span class="on-count" hidden></span></summary>
+      <div class="layer-group" id="xai-record">
+        <div class="shades" data-cat="legal"></div>
+        <p class="sub-note xr-through">Through <b class="xr-date" id="xr-date"></b></p>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-decisions"><span class="lt-text">Permits and legal decisions</span></label>
+        <ul class="subgrid xr-juris" id="xr-juris"></ul>
+        <ul class="subgrid lg-key">
+          <li><span class="lgi lgi--inj">!</span>Injunction motion or ruling</li>
+          <li><span class="lgi lgi--case">§</span>Lawsuit, filing, ruling, notice, appeal</li>
+          <li><span class="lgi lgi--permit">P</span>Permit, application, hearing, order, vote</li>
+        </ul>
+        <details class="sub-more" id="xr-list-wrap">
+          <summary>List every decision on record</summary>
+          <ol class="xr-list" id="xr-list"></ol>
+        </details>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-juris"><span class="lt-text">Who has authority</span></label>
+      </div>
+    </details>
+
+    <details class="more" id="g-race">
+      <summary>Race · not scored<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <div class="shades" data-cat="context"></div>
+      </div>
+    </details>
+
+    <details class="more" id="g-land">
+      <summary>Land and water<span class="on-count" hidden></span></summary>
+      <div class="layer-group">
+        <label class="layer-toggle"><input type="checkbox" id="toggle-ash"><span class="lt-text">Coal ash sites</span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-wells"><span class="lt-text">Memphis aquifer wells</span></label>
+        <label class="layer-toggle"><input type="checkbox" id="toggle-sat"><span class="lt-text">Satellite patches</span></label>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============ METHOD: how the cumulative impact score is weighted ============ -->
+  <section class="tp" role="tabpanel" id="tp-method" aria-labelledby="tab-method" tabindex="-1" hidden>
+    <h2 class="tp-title">How the cumulative impact score works</h2>
+    <p class="tp-intro">One score per neighborhood, 0 to 100. Health counts most.</p>
+    <div class="card">
+      <h3 class="card-h">Weighting</h3>
+      <div id="score-weights"></div>
+    </div>
+    <div class="card">
+      <h3 class="card-h">No assumptions</h3>
+      <p class="sub-note">Missing data is left out, never filled in. A score needs half the data.</p>
+      <div id="method-coverage" class="m-cov"></div>
+    </div>
+    <div class="card">
+      <h3 class="card-h">What goes into each part</h3>
+      <div id="method-inputs"></div>
+    </div>
+    <p class="src m-foot">Not in the score: legal activity, race, who has authority, notes. A screening index from public data, not a finding. <a href="docs/injustice-score-method.md" target="_blank" rel="noopener">Full method ↗</a></p>
+  </section>
+
+  <!-- ============ NOTES ============ -->
+  <section class="tp" role="tabpanel" id="tp-notes" aria-labelledby="tab-notes" tabindex="-1" hidden>
+    <section class="records" aria-label="Testimonies">
+      <div class="rec-head"><h2>Testimonies and notes</h2></div>
+      <p class="rec-note" id="rec-note">Saved only in this browser. Nobody else sees them.</p>
+      <button class="rec-add" type="button" id="rec-add">＋ Add a note</button>
+      <label class="layer-toggle rec-show"><input type="checkbox" id="toggle-notes" checked><span class="lt-text">Show my notes on the map</span></label>
+      <ol class="rec-list" id="rec-list"></ol>
+      <div class="rec-exports" id="rec-export" hidden>
+        <button class="btn" type="button" data-export="geojson">Export notes (GeoJSON)</button>
+        <button class="btn" type="button" data-export="csv">Export notes (CSV)</button>
+      </div>
+    </section>
+  </section>
+
+  <!-- ============ SOURCES: what each source is and why it is here ============ -->
+  <section class="tp" role="tabpanel" id="tp-sources" aria-labelledby="tab-sources" tabindex="-1" hidden>
+    <h2 class="tp-title">Sources</h2>
+    <div class="sg-key" aria-label="Kinds of source">
+      <span class="kind kind--official">Official</span><span>agency, regulator or court</span>
+      <span class="kind kind--secondary">Secondary</span><span>news or reference</span>
+      <span class="kind kind--community">Community</span><span>residents or volunteers</span>
+      <span class="kind kind--derived">Derived</span><span>estimated or modeled here</span>
+    </div>
+    <p class="sg-claims">In map details, a second label says what kind of claim it is: <b>Alleged</b> (in a court filing, not proven), <b>Permitted</b>, <b>Ruled</b>, <b>Reported</b>, <b>Estimated</b>. <b>Excerpt</b> means checked only from a search excerpt.</p>
+    <div id="source-guide"></div>
+    <p class="src sg-dl">Download: <a href="data/decisions.json" download>Decisions</a> · <a href="data/turbines.json" download>Turbine counts</a> · <a href="data/sources.json" download>Research source table</a> (JSON)</p>
+  </section>
+
+  </div>
+  </div>
+
+  <footer class="panel-foot">
+    <button class="btn btn-primary" type="button" id="export-open">Save as PDF</button>
+    <button class="btn" type="button" id="more-open" data-view="more">More layers &amp; method</button>
+  </footer>
+</aside>
+
+<figure class="sat-card" id="sat-card" aria-hidden="true"><img alt=""><figcaption></figcaption></figure>
+
+<div class="rec-banner" id="rec-banner" hidden>Click the map to place your record · <b>Esc</b> to cancel</div>
+
+<div class="gap-notice old-link" id="old-link" role="status" hidden></div>
+
+<!-- Before / today: the one date control most people need. The full timeline is under More. -->
+<div class="when" id="when" role="group" aria-label="Map date">
+  <button type="button" id="when-before" aria-pressed="false">Before xAI</button>
+  <button type="button" id="when-today" aria-pressed="true">Today</button>
+  <span class="when-other" id="when-other" hidden></span>
+</div>
+<label class="basemap" title="Show the satellite view">
+  <input type="checkbox" id="toggle-satmap" aria-label="Satellite view">
+  <span class="bm-thumb" aria-hidden="true"></span>
+  <span class="bm-text" aria-hidden="true">Satellite</span>
+</label>
+<p class="bm-date" id="bm-date" hidden></p>
+
+<section class="timeline" id="timeline" aria-label="Timeline, 2019 to 2026">
+  <div class="tl-grip" id="tl-grip" role="separator" aria-orientation="horizontal" aria-label="Timeline height: drag, or use the arrow keys" tabindex="0" aria-valuemin="0" aria-valuemax="160" title="Drag to resize · double-click to fold"></div>
+  <div class="tl-head">
+    <button class="tl-play" type="button" id="tl-play" aria-label="Play the timeline"></button>
+    <span class="tl-yearbox"><span class="tl-kicker">Map date</span><span class="tl-year" id="tl-year"></span></span>
+    <span class="tl-stats" id="tl-stats"></span>
+    <button class="btn tl-exit" type="button" id="tl-exit" hidden>Back to today</button>
+  </div>
+  <div class="tl-track" id="tl-track">
+    <div class="tl-band" id="tl-band" aria-hidden="true"></div>
+    <input type="range" id="tl-range" min="0" max="95" step="1" value="95" aria-label="Map date">
+    <div class="tl-axis" id="tl-axis"></div>
+  </div>
+  <details class="tl-about" id="tl-about">
+    <summary>How the timeline is built</summary>
+    <p class="tl-note" id="tl-note"></p>
+  </details>
+</section>
+
+
+<div class="export" id="export" hidden>
+  <aside class="export-panel" aria-label="PDF settings">
+    <h2>Before and after, on one page</h2>
+    <p class="sub-note">Move the <b>After</b> map to frame your area. The <b>Before</b> map follows.</p>
+    <label class="xf">Title<input id="ex-title" maxlength="90"></label>
+    <div class="xf-row">
+      <label class="xf">Before<select id="ex-before"></select></label>
+      <label class="xf">After<select id="ex-after"></select></label>
+    </div>
+    <label class="xf" id="ex-shade-wrap">Color neighborhoods by<select id="ex-shade"></select></label>
+    <p class="sub-note" id="ex-shade-note" hidden></p>
+    <fieldset class="xf-cards">
+      <legend>What changed <span id="ex-cards-count"></span></legend>
+      <p class="sub-note">Up to 4 fit on the page.</p>
+      <div id="ex-cards"></div>
+    </fieldset>
+    <label class="xf">Note on the page (optional)<textarea id="ex-notes" maxlength="280" placeholder="Who this is for, a meeting date, what to do next…"></textarea></label>
+    <label class="xf">Prepared by (optional)<input id="ex-by" maxlength="80"></label>
+    <div class="xf-row">
+      <label class="xf">Paper<select id="ex-paper"><option value="letter">US Letter</option><option value="a4">A4</option></select></label>
+      <label class="xf">Orientation<select id="ex-orient"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
+    </div>
+    <label class="layer-toggle xf-src"><input type="checkbox" id="ex-sources"><span class="lt-text">Add a page with every source</span></label>
+    <button class="btn btn-primary" type="button" id="ex-print" disabled>Save as PDF…</button>
+    <p class="sub-note" id="ex-status" aria-live="polite">Loading map tiles…</p>
+    <p class="sub-note">In the print dialog, choose <b>Save as PDF</b> and turn off <b>Headers and footers</b>.</p>
+    <button class="btn" type="button" id="ex-close">← Back to the map</button>
   </aside>
+  <div class="export-stage">
+    <div class="sheet" id="sheet">
+      <div class="frame"><section class="page page-1">
+        <header class="sh-head">
+          <p class="sh-kicker">The Counter Map</p>
+          <h1 id="sh-title"></h1>
+          <p class="sh-meta" id="sh-meta"></p>
+          <p class="sh-people" id="sh-people"></p>
+        </header>
+        <div class="ba-maps">
+          <figure class="ba-fig">
+            <div class="ba-tag ba-tag--before"><b>Before</b><span id="ba-before-label"></span></div>
+            <div class="sh-map ba-map" id="ba-before"></div>
+            <figcaption id="ba-before-cap"></figcaption>
+          </figure>
+          <figure class="ba-fig">
+            <div class="ba-tag ba-tag--after"><b>After</b><span id="ba-after-label"></span></div>
+            <div class="sh-map ba-map" id="sh-map"><div class="ba-busy" id="ba-busy" hidden>Updating the maps…</div></div>
+            <figcaption id="ba-after-cap"></figcaption>
+          </figure>
+        </div>
+        <div class="ba-legend" id="sh-legend"></div>
+        <section class="ba-insights">
+          <h2>What changed</h2>
+          <div class="ba-cards" id="ba-cards"></div>
+        </section>
+        <div class="sh-notes" id="sh-notes" hidden></div>
+        <footer class="sh-foot">
+          <a id="sh-url" class="sh-qr-link" aria-label="Open the live map"><div id="sh-qr" class="sh-qr" aria-hidden="true"></div></a>
+          <div class="sh-link">
+            <b>Scan for the live map and every source.</b>
+            <span id="sh-srcline" class="sh-srcline"></span>
+          </div>
+        </footer>
+      </section></div>
+      <div class="frame" id="frame-2" hidden><section class="page page-2">
+        <h2>Sources for this page</h2>
+        <table class="sh-cite">
+          <thead><tr><th>Layer</th><th>Source</th><th>Kind of source · claim</th><th>As of</th></tr></thead>
+          <tbody id="sh-cites"></tbody>
+        </table>
+        <div class="sh-legend2"><h3>Legend</h3><div id="sh-legend2"></div></div>
+        <div id="sh-extra"></div>
+        <h3>How to read the labels</h3>
+        <p class="sh-small"><b>Kind of source.</b> Official: agency, regulator or court record. Secondary: news or reference reporting. Community: residents' or groups' accounts. Self-reported: the company's own statements. Derived: estimated or modeled for this map.</p>
+        <p class="sh-small"><b>Kind of claim.</b> Alleged / Filed · allegation: stated in a complaint or filing, not proven. Regulator-stated: stated by the agency. Permitted / Approved: an issued permit or vote. Ruled: a court ruling. Reported: published account. Estimated: computed or modeled. Excerpt: checked only from a search excerpt; read the source before quoting.</p>
+        <p class="sh-small" id="sh-attr"></p>
+        <p class="sh-small">Compiled from public records by The Counter Map. Verify each source before relying on it in a filing.</p>
+      </section></div>
+    </div>
+  </div>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script type="module" src="story/life.js?v=2026-11-17a"></script>
-<script type="module" src="story/engine.js?v=2026-11-27a"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script src="map-core.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="score.js"></script>
+<script src="insights.js"></script>
+<script src="zip-search.js"></script>
+<script src="sources-guide.js"></script>
+<script src="map-tool.js"></script>
+<script src="panel-ui.js"></script>
 </body>
 </html>

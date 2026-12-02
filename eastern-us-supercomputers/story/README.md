@@ -1,6 +1,6 @@
 # The Counter Map — scrollytelling story
 
-Open `index.html` (served over http, e.g. `python3 -m http.server`).
+Open `story.html` (served over http, e.g. `python3 tools/devserver.py`). The story is not linked from the map, which is the site's home page; share `/story` (or `/story.html`) to reach it.
 
 | Change… | Edit |
 |---|---|
@@ -9,10 +9,10 @@ Open `index.html` (served over http, e.g. `python3 -m http.server`).
 | Colors, fonts, spacing, pins, HUD | `story.css` (tokens at the top) |
 | Scroll mechanics, cursor lens, zones canvas | `engine.js` |
 
-Dev helpers: `index.html?chapter=4` jumps to chapter 4; add `&debug` to see chapter, step, progress, year and zoom.
+Dev helpers: `story.html?chapter=4` jumps to chapter 4; add `&debug` to see chapter, step, progress, year and zoom.
 
 Each chapter holds its first/last 14% at its start/end year (`HOLD` in engine.js), so timelines have clear starts and stops.
 Soft zones are illustrative unless a chapter's note says otherwise; approximate geometry is labeled on the map.
 
-After editing any story file, bump the version so browsers don't keep a cached copy:
-`sed -i '' -E 's/2026-11-27a/NEW/g' index.html story/engine.js story/layers.js` (or any find/replace of the tag).
+There is no version tag to bump after an edit: browsers check for a newer copy of every file on each load
+(`vercel.json` headers; `tools/devserver.py` locally).

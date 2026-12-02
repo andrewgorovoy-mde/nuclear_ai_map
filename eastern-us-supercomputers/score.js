@@ -1,6 +1,6 @@
 // =====================================================================================
 //  TRACT LAYERS + CUMULATIVE IMPACT — Shelby County, TN and DeSoto County, MS, 2019–2026.
-//  Loaded after the inline script in explore.html (shares map, esc, prov, panelPadding, …) and before map-tool.js.
+//  Loaded after map-core.js (shares map, esc, prov, panelPadding, …) and before map-tool.js.
 //  Method: docs/injustice-score-method.md. Inputs: data/inputs/*.json (format: tools/INPUTS.md).
 //
 //  Rules the code must keep (decided Nov 27, 2026):
@@ -8,31 +8,50 @@
 //     forward or given a stand-in value.
 //   - Every score says how much of the data behind it exists ("coverage"). Below MIN_COVERAGE a tract
 //     gets no score at all and is drawn hatched, so gaps are impossible to miss.
-//   - Each input is ranked against all tract-years together (share strictly less burdened), so years compare.
+//   - Each input is ranked against all tract-years together (share strictly less burdened), so a single measure's
+//     ranks compare across years. The combined impact score is then ranked within its own year (Dec 2, 2026):
+//     the share of scored neighborhoods with a lower combined value that year.
 //   - Tracts with almost no residents are never ranked or scored.
 //   - The smooth surface is for display only. It is built from scored tracts alone, so it never paints a
 //     value into a tract without one; popups always give the exact tract numbers.
+//   - On the map, the combined score ("Impact score") follows the timeline up to the latest year with enough data
+//     for a score (LAST_SCORED, 2023 today). Past it, the map keeps that latest score and says so ("2023, latest"):
+//     no later year has enough published data, so following the timeline into 2024–2026 would only ever show an
+//     empty, hatched map. Nothing is carried forward into a later year's score. (Dec 2, 2026; it was pinned to
+//     2023 at every date from Dec 1.)
 // =====================================================================================
 const SCORE = (() => {
   const $ = id => document.getElementById(id);
   const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
   const BEFORE_YEAR = 2023;              // last full year before Colossus 1 (mid-2024)
+  let LAST_SCORED = BEFORE_YEAR;         // latest year with enough data for a score; set when the data load
   // Key order is the order of the weights in share links (w=); DISPLAY sets the order on screen.
   const CATS = {
     health: "Health", income: "Income and poverty", noise: "Noise", air: "Air pollution",
-    infrastructure: "Power plants and turbines", legal: "Legal activity"
+    infrastructure: "Power plants and turbines"
   };
-  const DISPLAY = ["health", "air", "noise", "infrastructure", "income", "legal"];
+  // Legal activity is not scored (decided Dec 1, 2026): permits and lawsuits are a response to the sites, not
+  // a burden on residents, and before xAI it was zero everywhere, which only pulled every score down.
+  const DISPLAY = ["health", "air", "noise", "infrastructure", "income"];
   // Health first: everyone has a right to a healthy environment, and pollution and noise challenge it directly.
-  const DEFAULT_WEIGHTS = { health: 3, air: 2, noise: 2, infrastructure: 1, income: 1, legal: 1 };
+  const DEFAULT_WEIGHTS = { health: 3, air: 2, noise: 2, infrastructure: 1, income: 1 };
   // Within a category: absenteeism is a weak, confounded stand-in, so it counts a quarter as much.
   const INPUT_WEIGHT = { absenteeism: 0.25 };
   // A tract-year gets a score only if at least this share of the weighted inputs was measured.
   const MIN_COVERAGE = 0.5;
   const S = {
-    year: typeof tYear === "function" ? tYear() : 2024, view: "score",
+    // year: the year drawn (for the combined score, the timeline's year up to LAST_SCORED); tYear: the timeline's year.
+    year: BEFORE_YEAR, tYear: typeof tYear === "function" ? tYear() : 2024, view: "off",
     weights: { ...DEFAULT_WEIGHTS }, eff: {},
     inputs: {}, order: [], meta: {}, shapes: null, layer: null, ready: false, ranks: {}
+  };
+
+  // Plain names on screen. The data files' full, technical names are kept as full_label for the Method tab.
+  const PLAIN = {
+    absenteeism: "Students often absent", asthma: "Adult asthma", asthma_er: "Asthma ER visits", black_pct: "Black residents",
+    cancer: "Adult cancer", copd: "Adult COPD", generation_proximity: "Power plants near homes", income: "Household income",
+    legal_activity: "Permits and lawsuits nearby", monitor_gap: "Distance to an air monitor", no2_satellite: "Nitrogen dioxide (NO2), by satellite",
+    noise: "Traffic noise", o3_model: "Ozone (modeled)", pm25_model: "Fine particles, PM2.5 (modeled)", poverty: "Poverty"
   };
 
   // ---------- data ----------
@@ -44,9 +63,16 @@ const SCORE = (() => {
     S.meta = meta;
     S.shapes = shapes;
     const files = await Promise.all(index.inputs.map(i => load(i.file).catch(e => (console.warn("Input unavailable:", e), null))));
-    files.filter(Boolean).forEach(d => { S.inputs[d.id] = d; S.order.push(d.id); });
+    files.filter(Boolean).forEach(d => {
+      d.full_label = d.label;
+      if (PLAIN[d.id]) d.label = PLAIN[d.id];
+      S.inputs[d.id] = d; S.order.push(d.id);
+    });
     S.order.forEach(rankInput);
     computeEff();
+    // The latest year in which most neighborhoods have enough data for a score.
+    LAST_SCORED = [...YEARS].reverse().find(y => yearSummary(y).scored >= residents().length / 2) ?? BEFORE_YEAR;
+    S.year = shownYear(S.view);
     buildGrid();
     S.ready = true;
     buildControls();
@@ -82,6 +108,7 @@ const SCORE = (() => {
   // So a weak stand-in that happens to be the only health input present never carries all of Health.
   function computeEff() {
     S.eff = {};
+    yearRanks = {};
     Object.keys(CATS).forEach(c => {
       const ids = scoredIds().filter(id => S.inputs[id].category === c);
       const tot = ids.reduce((a, id) => a + (INPUT_WEIGHT[id] ?? 1), 0);
@@ -96,9 +123,9 @@ const SCORE = (() => {
     return { measured: true, pct: S.ranks[id][y].pct(x), raw: x };
   }
 
-  // The cumulative impact of one tract-year: the weighted mean of the inputs that were measured,
+  // The combined value of one tract-year: the weighted mean of the inputs that were measured,
   // plus coverage = the share of the total weight that was measured. No score below MIN_COVERAGE.
-  function tractScore(g, y = S.year) {
+  function rawScore(g, y) {
     if (!resident(g)) return null;
     let num = 0, den = 0, all = 0;
     const cats = {};
@@ -118,6 +145,28 @@ const SCORE = (() => {
     return { score: den && coverage >= MIN_COVERAGE ? num / den : null, coverage, cats };
   }
 
+  // The impact score is ranked within its year (Dec 2, 2026): the share of the two counties' scored neighborhoods
+  // with a lower combined value that year, 0–100. Which inputs exist changes from year to year, which moved every
+  // neighborhood up or down together (the two-county average swung 2–9 points a year); ranked within the year,
+  // the map shows where a neighborhood stands that year. `combined` keeps the weighted mean it is ranked on.
+  // Cached per year; computeEff() clears it when the weights change.
+  let yearRanks = {};
+  function ranksFor(y) {
+    if (yearRanks[y]) return yearRanks[y];
+    const raw = {}, vals = [];
+    residents().forEach(g => { const t = rawScore(g, y); raw[g] = t; if (t.score != null) vals.push(t.score); });
+    vals.sort((a, b) => a - b);
+    return (yearRanks[y] = { raw, vals });
+  }
+  function tractScore(g, y = S.year) {
+    if (!resident(g)) return null;
+    const { raw, vals } = ranksFor(y), t = raw[g];
+    if (t.score == null) return { ...t, combined: null };
+    let lo = 0, hi = vals.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; vals[m] < t.score ? lo = m + 1 : hi = m; }
+    return { ...t, combined: t.score, score: 100 * lo / vals.length };
+  }
+
   // Latest year, up to `upto`, in which this tract has a score.
   function lastScoredYear(g, upto = S.year) {
     for (let y = Math.min(upto, YEARS.at(-1)); y >= YEARS[0]; y--) {
@@ -135,11 +184,6 @@ const SCORE = (() => {
     const missing = scoredIds().filter(id => !S.inputs[id].years[String(y)] && (S.eff[id] || 0) > 0);
     return { n: res.length, scored: sc.length, mean: sc.length ? mean(sc) : null, coverage: covs[Math.floor((covs.length - 1) / 2)] || 0, missing };
   }
-  const bestYear = () => {
-    let best = null;
-    YEARS.forEach(y => { const s = yearSummary(y); if (s.scored && (!best || y > best)) best = y; });
-    return best;
-  };
 
   // ---------- drawing ----------
   map.createPane("tractsurface");
@@ -256,19 +300,37 @@ const SCORE = (() => {
 
   // Single-input classes: quintiles of all tract-years.
   let breaks = [];
+  // One key per measure, the same in every year (Dec 2, 2026). Where there is an official limit the ranges are set
+  // around it, so a small change can't look like a big one: modeled PM2.5 sat between 8 and 9.3 everywhere, and
+  // quintile colors turned a half-point dip in 2021 into what looked like a big drop. Other measures use round
+  // numbers near the quintiles of all years together (mostly-zero measures: of the non-zero values).
+  const FIXED_BREAKS = {
+    pm25_model: [6, 8, 9, 12],            // µg/m³; EPA's yearly limit is 9.0 (Feb 2024)
+    o3_model: [30, 35, 40, 45],           // ppb
+    no2_satellite: [2, 2.5, 3, 3.5],      // 10^15 molecules/cm²; no health limit for a satellite column
+    noise: [50, 55, 60, 65],              // dB(A); EPA's 1974 guidance level is 55 outdoors
+    generation_proximity: [1, 50, 100, 250],
+    legal_activity: [0.1, 1, 3, 6]
+  };
+  const LIMIT_NOTE = { pm25_model: "EPA's yearly limit is 9. Above 9 is over it." };
+  // Evenly spread colors when rounding left fewer than five classes.
+  const palFor = n => ({ 1: [2], 2: [0, 4], 3: [0, 2, 4], 4: [0, 1, 3, 4] }[n] || [0, 1, 2, 3, 4]).map(i => SEQ5[i]);
+  const niceNum = x => { if (!x) return 0; const p = 10 ** (Math.floor(Math.log10(Math.abs(x))) - 1); return Math.round(x / p) * p; };
   function computeBreaks() {
     if (S.view === "score" || !S.inputs[S.view]) { breaks = []; return; }   // "off" has no classes
+    if (FIXED_BREAKS[S.view]) { breaks = FIXED_BREAKS[S.view]; return; }
     const d = S.inputs[S.view], all = [];
     Object.values(d.years).forEach(o => Object.entries(o).forEach(([g, x]) => { if (x != null && resident(g)) all.push(x); }));
     all.sort((a, b) => a - b);
-    breaks = [0.2, 0.4, 0.6, 0.8].map(q => all[Math.floor(q * (all.length - 1))]);
+    breaks = [...new Set([0.2, 0.4, 0.6, 0.8].map(q => niceNum(all[Math.floor(q * (all.length - 1))])))];
   }
   const classOf = x => { let i = 0; while (i < breaks.length && x >= breaks[i]) i++; return i; };
 
   // Per tract: "empty" (no residents), "gap" (no score / no data this year) or a value.
   let tcache = {};
   function tractValue(g) {
-    if (!resident(g)) return { kind: "empty" };
+    // "off" (the default) still builds the layer once, with nothing to show; draw() keeps it off the map.
+    if (!resident(g) || (S.view !== "score" && !S.inputs[S.view])) return { kind: "empty" };
     if (S.view === "score") {
       const t = tcache[g] ?? (tcache[g] = tractScore(g));
       return t.score == null ? { kind: "gap", t } : { kind: "value", x: t.score, t };
@@ -284,9 +346,10 @@ const SCORE = (() => {
     if (t.kind === "gap") return { ...edge, color: hover ? "#141414" : "#5f5f5f", weight: hover ? 2.5 : 0.6, opacity: hover ? 1 : 0.55, fillColor: HATCH, fillOpacity: 1 };
     // The smooth surface paints scored tracts; the polygon itself stays clear, with an outline only on hover.
     if (S.view === "score") return { ...edge, opacity: hover ? 1 : 0, fillColor: "#000", fillOpacity: 0 };
+    const pal = palFor(breaks.length + 1);
     let k = classOf(t.x);
-    if (S.inputs[S.view].direction === "lower_worse") k = 4 - k;
-    return { ...edge, fillColor: SEQ5[k], fillOpacity: 0.78 };
+    if (S.inputs[S.view].direction === "lower_worse") k = pal.length - 1 - k;
+    return { ...edge, fillColor: pal[k], fillOpacity: 0.78 };
   }
 
   function draw() {
@@ -309,7 +372,7 @@ const SCORE = (() => {
     if (S.view === "off") {
       map.removeLayer(S.layer);
       if (G.overlay) map.removeLayer(G.overlay);
-      renderLegend(); renderNotice(); return;
+      renderLegend(); return;
     }
     if (!map.hasLayer(S.layer)) S.layer.addTo(map);
     ensureHatch();
@@ -317,7 +380,6 @@ const SCORE = (() => {
     else if (G.overlay) map.removeLayer(G.overlay);
     S.layer.eachLayer(l => l.setStyle(styleFor(l.feature.properties.geoid, false)));
     renderLegend();
-    renderNotice();
   }
 
   // ---------- popup: everything that went into this tract's number ----------
@@ -342,13 +404,12 @@ const SCORE = (() => {
     const t = tractScore(g);
     let lead;
     if (t.score != null) {
-      lead = `<p class="tr-score"><b>${Math.round(t.score)}</b> cumulative impact, ${y}<span>0–100, compared with every neighborhood-year 2019–2026 in Shelby and DeSoto counties. Based on ${pct(t.coverage)} of the weighted data; missing inputs are left out, never filled in. A screening index from public data, not a finding.</span></p>`;
+      lead = `<p class="tr-score"><b>${Math.round(t.score)}</b> impact score, ${y}${latest() ? " (latest)" : ""}<span>Harder hit than ${Math.round(t.score)}% of neighborhoods in Shelby and DeSoto counties that year. Based on ${pct(t.coverage)} of the data.</span></p>`;
     } else {
-      const last = lastScoredYear(g, y - 1);
-      lead = `<p class="tr-score tr-noscore"><b>No score</b> for ${y}<span>Only ${pct(t.coverage)} of the weighted data exists for this year; a score needs at least ${pct(MIN_COVERAGE)}. Nothing is filled in.${last ? ` Latest year with a score: ${last.year} (${Math.round(last.score)}).` : ""}</span></p>`;
+      lead = `<p class="tr-score tr-noscore"><b>No score</b> for ${y}<span>Not enough data (${pct(t.coverage)}; a score needs ${pct(MIN_COVERAGE)}). Nothing is filled in.</span></p>`;
     }
     const ctx = S.inputs.black_pct ? val(S.inputs.black_pct, String(y), g) : undefined;
-    return head + lead + (S.view === "score" ? `<p class="tr-ctx">The map's shading is smoothed for display; these are the exact values for this tract.</p>` : "") +
+    return head + lead +
       `<table class="tr-table"><thead><tr><th>Input</th><th>Rank</th><th>Value</th></tr></thead><tbody>${inputRows(t, y)}</tbody></table>
       ${ctx != null ? `<p class="tr-ctx">Context, not scored: Black residents ${ctx}% (ACS ${y - 4}–${y})</p>` : ""}</div>`;
   }
@@ -362,19 +423,21 @@ const SCORE = (() => {
   }
   // Shade options in each Layers group come from the data index, so a new input appears on its own.
   const PREFERRED = ["asthma", "cancer", "copd", "asthma_er", "absenteeism", "pm25_model", "o3_model", "monitor_gap"];
-  const byCat = c => S.order.filter(id => S.inputs[id].category === c)
+  // Inputs whose own map layer already shows the same data are not offered twice: traffic noise is the
+  // DOT noise map ("Traffic noise (not turbines)"), averaged per neighborhood for the score.
+  const MAP_TWIN = new Set(["noise"]);
+  const byCat = c => S.order.filter(id => S.inputs[id].category === c && !MAP_TWIN.has(id))
     .sort((a, b) => (PREFERRED.indexOf(a) + 1 || 99) - (PREFERRED.indexOf(b) + 1 || 99));
   function buildControls() {
+    // Every layer is a toggle (Dec 2, 2026). The neighborhood measures share one color scale, so they show one at a
+    // time: switching one on switches the one before it off; switching it off leaves the neighborhoods uncolored.
     document.querySelectorAll(".shades[data-cat]").forEach(box => {
-      box.setAttribute("role", "radiogroup");
-      box.setAttribute("aria-label", "Shade neighborhoods by");
-      box.innerHTML = byCat(box.dataset.cat).map(id => {
-        const d = S.inputs[id];
-        return `<label class="shade-row"><input type="radio" name="tract-view" value="${esc(id)}"><span class="lt-text">${esc(d.label)} <span class="hint">By neighborhood · ${esc(yearsText(Object.keys(d.years)))}</span></span></label>`;
-      }).join("") || `<p class="sub-note">No neighborhood data in this group.</p>`;
+      box.innerHTML = byCat(box.dataset.cat).map(id =>
+        `<label class="layer-toggle"><input type="checkbox" class="shade-toggle" data-view="${esc(id)}"><span class="lt-text">${esc(S.inputs[id].label)}</span></label>`).join("");
     });
     document.addEventListener("change", e => {
-      if (e.target.name === "tract-view") setView(e.target.value);
+      const t = e.target.closest?.(".shade-toggle");
+      if (t) setView(t.checked ? t.dataset.view : "off");
     });
 
     $("score-weights").innerHTML = DISPLAY.map(c => `
@@ -394,15 +457,16 @@ const SCORE = (() => {
   function weightsChanged() {
     computeEff();
     // Moving a weight only makes sense on the cumulative map: switch to it, so the slider never looks broken.
-    if (S.view !== "score") S.view = "score";
+    if (S.view !== "score") useView("score");
     syncControls();
     draw();
     renderMethod();
     document.dispatchEvent(new CustomEvent("score:change"));
   }
   function syncControls() {
-    document.querySelectorAll('input[name="tract-view"]').forEach(r => { r.checked = r.value === S.view; });
-    $("tract-year-out").textContent = S.year;
+    document.querySelectorAll(".shade-toggle").forEach(t => { t.checked = t.dataset.view === S.view; });
+    $("tract-year-out").textContent = `${S.year}${latest() ? ", latest" : ""}`;
+
     document.querySelectorAll("#score-weights [data-cat]").forEach(el => { el.value = S.weights[el.dataset.cat]; el.nextElementSibling.textContent = el.value; });
   }
 
@@ -421,84 +485,49 @@ const SCORE = (() => {
       const ids = scoredIds().filter(id => S.inputs[id].category === c);
       const share = ids.reduce((a, id) => a + (S.eff[id] || 0), 0) / total;
       return `<div class="m-cat"><p class="m-cat-h"><b>${CATS[c]}</b><span>weight ${S.weights[c]} · ${Math.round(share * 100)}% of the score</span></p><ul>` +
-        ids.map(id => `<li><span>${esc(S.inputs[id].label)}${INPUT_WEIGHT[id] ? " (counts ¼)" : ""}</span><em>${esc(yearsText(Object.keys(S.inputs[id].years)))}</em></li>`).join("") + `</ul></div>`;
+        ids.map(id => `<li><span>${esc(S.inputs[id].full_label)}${INPUT_WEIGHT[id] ? " (counts ¼)" : ""}</span><em>${esc(yearsText(Object.keys(S.inputs[id].years)))}</em></li>`).join("") + `</ul></div>`;
     }).join("");
   }
 
-  // What has no data at all in a year, named by category: "noise" if none of it exists, "some health data" if part does.
-  function missingByCategory(s) {
-    const gone = DISPLAY.map(c => {
-      const ids = scoredIds().filter(id => S.inputs[id].category === c && (S.eff[id] || 0) > 0);
-      const miss = ids.filter(id => s.missing.includes(id));
-      if (!ids.length || !miss.length) return "";
-      return miss.length === ids.length ? CATS[c].toLowerCase() : `some ${CATS[c].toLowerCase()} data`;
-    }).filter(Boolean);
-    return gone.length > 1 ? `${gone.slice(0, -1).join(", ")} and ${gone.at(-1)}` : gone[0] || "";
-  }
   function renderLegend() {
     const el = $("tract-legend");
     if (S.view === "off" || !S.ready) { el.innerHTML = ""; $("tract-note").textContent = ""; return; }
     const y = S.year;
     if (S.view === "score") {
       const s = yearSummary(y);
-      el.innerHTML = `<div class="ci-legend"><div class="ci-ramp" style="background:${heatCss}"></div><div class="ci-axis"><span>0 · less burdened</span><span>100 · more burdened</span></div></div>
+      el.innerHTML = `<div class="ci-legend"><div class="ci-ramp" style="background:${heatCss}"></div><div class="ci-axis"><span>0 · least hit</span><span>100 · hardest hit</span></div></div>
         <div class="tl-sw"><span><i class="i-hatch"></i>No score: not enough data</span><span><i class="i-empty"></i>No residents</span></div>`;
-      $("tract-note").textContent = (s.scored
-        ? `${y}: ${s.scored} of ${s.n} neighborhoods have enough data for a score (typically ${pct(s.coverage)} of the weighted data). Average ${Math.round(s.mean)}.`
-        : `${y}: no neighborhood has enough data for a score (typically ${pct(s.coverage)} of the weighted data; ${pct(MIN_COVERAGE)} is needed).`) +
-        (s.missing.length ? ` Not published for ${y}: ${missingByCategory(s)}. Missing data is left out, never filled in.` : "") +
-        " Shading is smoothed for display; click a neighborhood for its exact numbers.";
+      $("tract-note").textContent = latest() ? `${y} is the latest score: newer health numbers aren't out yet.` : "Click a neighborhood to see what goes into its score.";
       return;
     }
     const d = S.inputs[S.view], flip = d.direction === "lower_worse";
-    const labs = [null, ...breaks].map((b, i) => (i === 0 ? `< ${fmt(breaks[0], d)}` : `${fmt(b, d)}+`));
-    const sw = SEQ5.map((c, i) => `<span><i style="background:${flip ? SEQ5[4 - i] : c}"></i>${labs[i]}</span>`).join("");
+    // Ranges, the same in every year: "Under 6", "6–8", …, "12 and up".
+    const f = x => fmt(x, d);
+    const labs = [null, ...breaks].map((b, i) => (i === 0 ? `Under ${f(breaks[0])}` : i === breaks.length ? `${f(b)} and up` : `${f(b)}–${f(breaks[i])}`));
+    const pal = palFor(labs.length);
+    const sw = labs.map((l, i) => `<span><i style="background:${flip ? pal[labs.length - 1 - i] : pal[i]}"></i>${l}</span>`).join("");
     el.innerHTML = `<p class="shade-now">Shading: <b>${esc(d.label)}</b></p><div class="tl-sw">${sw}</div><div class="tl-sw"><span><i class="i-hatch"></i>No data for ${y}</span><span><i class="i-empty"></i>No residents</span></div>`;
     const has = d.years[String(y)];
-    $("tract-note").textContent = (has ? "" : `No ${d.label.toLowerCase()} data for ${y}. Years with data: ${Object.keys(d.years).join(", ")}. `) +
-      `${d.unit}. ${flip ? "Lower is worse (darker). " : ""}Classes are quintiles across all years. ${d.notes?.[0] || ""}`;
+    $("tract-note").textContent = (has ? "" : `No data for ${y}. `) + `${d.unit}. Same key every year.${LIMIT_NOTE[S.view] ? ` ${LIMIT_NOTE[S.view]}` : ""}${flip ? " Lower is worse." : ""}`;
   }
 
-  // A notice on the map itself when the cumulative layer has (almost) nothing to show for the year.
-  const MEASURED_AFTER = ["generation_proximity", "legal_activity", "monitor_gap", "absenteeism"];
-  const SHORT = { generation_proximity: "Plants and turbines nearby", legal_activity: "Legal activity nearby", monitor_gap: "Distance to air monitors", absenteeism: "School absenteeism" };
-  let noticeClosed = "";      // "year|view" the reader closed the notice for; it returns when either changes
-  function renderNotice() {
-    const box = $("gap-notice");
-    if (!box) return;
-    // With a ZIP open, its card explains the gap, so the map stays clear.
-    const zipOpen = typeof ZIP !== "undefined" && ZIP.current;
-    if (S.view !== "score" || !S.ready || zipOpen || noticeClosed === `${S.year}|${S.view}`) { box.hidden = true; return; }
-    const s = yearSummary(S.year);
-    if (s.scored >= s.n * 0.5) { box.hidden = true; return; }
-    const best = bestYear();
-    const measured = MEASURED_AFTER.filter(id => S.inputs[id]?.years[String(S.year)]);
-    const list = missingByCategory(s);
-    box.innerHTML = `<b>Not enough data for a cumulative score in ${S.year}.</b>
-      <span>${list ? `Not yet published for ${S.year}: ${esc(list)}.` : ""} Hatched areas are missing data; nothing is filled in.</span>
-      <span class="gn-actions">${best && best < S.year ? `<button class="btn" type="button" data-gn-year="${best}">See ${best}, the latest scores</button>` : ""}` +
-      measured.slice(0, 2).map(id => `<button class="btn" type="button" data-gn-view="${id}">${SHORT[id] || esc(S.inputs[id].label)}, ${S.year}</button>`).join("") + `</span>
-      <button class="gn-close" type="button" aria-label="Close this notice">×</button>`;
-    box.hidden = false;
-  }
-  document.addEventListener("click", e => {
-    if (e.target.closest("#gap-notice .gn-close")) { noticeClosed = `${S.year}|${S.view}`; $("gap-notice").hidden = true; return; }
-    const b = e.target.closest("#gap-notice [data-gn-year], #gap-notice [data-gn-view]");
-    if (!b) return;
-    if (b.dataset.gnView) setView(b.dataset.gnView);
-    else if (typeof setMonth === "function") setMonth(`${b.dataset.gnYear}-12`);
-  });
 
-  document.addEventListener("zip:change", renderNotice);
-
+  // The year drawn for a view: everything follows the timeline; the combined score stops at the latest year it has.
+  const scoreYear = y => Math.min(y, LAST_SCORED);
+  const shownYear = vw => (vw === "score" ? scoreYear(S.tYear) : S.tYear);
+  // True when the timeline is past the latest score, so the map is showing that latest score.
+  const latest = () => S.view === "score" && S.tYear > S.year;
+  function useView(vw) { S.view = vw; S.year = shownYear(vw); }
   function setYear(y) {
-    const ny = Math.min(YEARS.at(-1), Math.max(YEARS[0], y));
+    S.tYear = Math.min(YEARS.at(-1), Math.max(YEARS[0], y));
+    refreshPoints();
+    const ny = shownYear(S.view);
     if (ny === S.year && S.layer) return;
     S.year = ny;
-    syncControls(); draw(); refreshPoints();
+    syncControls(); draw();
     document.dispatchEvent(new CustomEvent("score:change"));
   }
-  function setView(vw) { S.view = vw; syncControls(); draw(); document.dispatchEvent(new CustomEvent("score:change")); }
+  function setView(vw) { useView(vw); syncControls(); draw(); document.dispatchEvent(new CustomEvent("score:change")); }
   function setWeights(w) { Object.keys(CATS).forEach(c => { if (Number.isFinite(w[c])) S.weights[c] = Math.min(3, Math.max(0, w[c])); }); computeEff(); }
 
   // ---------- point layers that follow the year ----------
@@ -507,7 +536,7 @@ const SCORE = (() => {
   const pending = {};
   const POLL = { pm25: "PM2.5", no2: "NO2", so2: "SO2", o3: "Ozone", hcho: "Formaldehyde" };
   function monitorHtml(p) {
-    const y = String(S.year);
+    const y = String(S.tYear);
     const rows = Object.entries(POLL).map(([k, lab]) => {
       const r = p[k]?.[y] || p.pollutants?.[k]?.[y];
       if (!r) return "";
@@ -517,7 +546,7 @@ const SCORE = (() => {
       `${prov({ tier: "official", source_name: "EPA AirData", source_url: "https://aqs.epa.gov/aqsweb/airdata/download_files.html" })}</div>`;
   }
   function monitorClass(p) {
-    const y = String(S.year), recs = Object.keys(POLL).map(k => p[k]?.[y] || p.pollutants?.[k]?.[y]).filter(Boolean);
+    const y = String(S.tYear), recs = Object.keys(POLL).map(k => p[k]?.[y] || p.pollutants?.[k]?.[y]).filter(Boolean);
     if (!recs.length) return "none";
     return recs.some(r => r.completeness === "complete") ? "ok" : "part";
   }
@@ -574,7 +603,7 @@ const SCORE = (() => {
 
   // ---------- PurpleAir community sensors: monthly PM2.5 for the timeline's month. Not regulatory, not scored ----------
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const paMonth = () => (typeof tMonth === "function" ? tMonth() : `${S.year}-12`);
+  const paMonth = () => (typeof tMonth === "function" ? tMonth() : `${S.tYear}-12`);
   // A monthly mean exists only when at least 75% of the month's days have readings (see the data's notes).
   function paIcon(p) {
     const m = p.monthly?.[paMonth()];
@@ -620,6 +649,6 @@ const SCORE = (() => {
   return {
     S, CATS, DISPLAY, YEARS, BEFORE_YEAR, MIN_COVERAGE, DEFAULT_WEIGHTS, INPUT_WEIGHT,
     tractScore, lastScoredYear, yearSummary, inputScore, val, resident, heatCss, heatRgb, yearsText,
-    setYear, setView, setWeights, draw, syncControls, monitorClass, pointMeta
+    setYear, setView, setWeights, draw, syncControls, monitorClass, pointMeta, scoreYear
   };
 })();
